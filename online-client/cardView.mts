@@ -70,8 +70,19 @@ const GUARD = `
 export function renderCard(host: HTMLElement, card: SheetCard, bind: CardRollBinder): void {
   const doc = host.ownerDocument;
   const shadow = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
-  const style = host.ownerDocument.createElement('style');
-  style.textContent = `${safeCss(card.css)}\n${GUARD}`;
+  // The page's Content-Security-Policy (`style-src 'self'`) refuses a <style> element and style attributes: the card's
+  // rules go in as a constructed stylesheet and its inline styles through the CSSOM, which that policy allows.
+  const css = `${safeCss(card.css)}\n${GUARD}`;
+  const Sheet = doc.defaultView?.CSSStyleSheet;
+  let style: HTMLStyleElement | null = null;
+  if (Sheet && 'adoptedStyleSheets' in shadow && typeof Sheet.prototype.replaceSync === 'function') {
+    const sheet = new Sheet();
+    sheet.replaceSync(css);
+    shadow.adoptedStyleSheets = [sheet];
+  } else {
+    style = host.ownerDocument.createElement('style');
+    style.textContent = css;
+  }
   const html = host.ownerDocument.createElement('div');
   html.setAttribute('data-connect-html', '');
   html.className = doc.documentElement.className;
@@ -88,8 +99,14 @@ export function renderCard(host: HTMLElement, card: SheetCard, bind: CardRollBin
     html.style.setProperty(name, safeCss(value));
   }
   body.append(sanitizeCardHtml(card.html, doc));
+  for (const element of Array.from(body.querySelectorAll<HTMLElement | SVGElement>('[style]'))) {
+    const inline = element.getAttribute('style') ?? '';
+    element.removeAttribute('style');
+    element.style.cssText = inline;
+  }
   html.append(body);
-  shadow.replaceChildren(style, html);
+  if (style) shadow.replaceChildren(style, html);
+  else shadow.replaceChildren(html);
   for (const link of body.querySelectorAll<HTMLElement>('[data-connect-roll]')) {
     const index = Number.parseInt(link.dataset.connectRoll ?? '', 10);
     const roll = card.rolls[index];
