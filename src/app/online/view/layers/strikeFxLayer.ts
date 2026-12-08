@@ -22,6 +22,7 @@ interface Playing extends StrikeFx {
   /** When it was asked for; it starts once its file is on the page. */
   asked: number;
   started: boolean;
+  reported?: boolean;
   element: HTMLVideoElement | null;
 }
 
@@ -30,6 +31,12 @@ const WAIT_MS = 12_000;
 /** The longest an animation plays, whatever the file says. */
 const MAX_PLAY_MS = 8000;
 const MAX_PLAYING = 6;
+
+/** Diagnostics: told what happened to each animation (the page sends it to the GM's log). */
+let reporter: ((text: string) => void) | null = null;
+export function setStrikeFxReporter(report: ((text: string) => void) | null): void {
+  reporter = report;
+}
 
 const isVideo = (value: unknown): value is HTMLVideoElement =>
   typeof value === 'object' && value !== null && 'currentTime' in value && 'play' in value && 'ended' in value;
@@ -43,6 +50,7 @@ export function createStrikeFxLayer(now: () => number, invalidate: () => void): 
   };
   return {
     play(fx: StrikeFx): void {
+      reporter?.(`strike-fx ${fx.video.slice(0, 8)} received`);
       playing.push({ ...fx, asked: now(), started: false, element: null });
       while (playing.length > MAX_PLAYING) finish(playing[0]!);
       invalidate();
@@ -51,8 +59,16 @@ export function createStrikeFxLayer(now: () => number, invalidate: () => void): 
       const at = now();
       for (const fx of [...playing]) {
         if (!fx.started && !start(fx, frame.images)) {
-          if (at - fx.asked > WAIT_MS) finish(fx);
+          if (at - fx.asked > WAIT_MS) {
+            const decoded = frame.images(fx.video);
+            reporter?.(`strike-fx ${fx.video.slice(0, 8)} gave up: ${decoded ? `not a video (${Object.prototype.toString.call(decoded.image)})` : 'file not on the page'}`);
+            finish(fx);
+          }
           continue;
+        }
+        if (fx.started && !fx.reported) {
+          fx.reported = true;
+          reporter?.(`strike-fx ${fx.video.slice(0, 8)} playing after ${Math.round(at - fx.asked)} ms (${fx.element?.videoWidth}x${fx.element?.videoHeight})`);
         }
         const video = fx.element;
         if (!video || video.ended || at - fx.asked > MAX_PLAY_MS + WAIT_MS) {

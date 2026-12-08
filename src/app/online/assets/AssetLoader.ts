@@ -126,6 +126,12 @@ export class AssetLoader implements PlayerAssetHandler {
   /** Fork: the session's Strike animation files (`fx-files`), wanted beside the scene's while the session lasts. */
   private extra: readonly string[] = [];
 
+  /** Diagnostics: where a file stands on this page. */
+  phaseOf(id: string): string {
+    const wanted = this.wanted.get(id);
+    return wanted ? `${wanted.phase}${wanted.size !== null ? ` ${wanted.size} B` : ''}, ${this.assembler.received(id)} B in` : 'not wanted';
+  }
+
   setExtra(ids: readonly string[]): void {
     this.extra = ids;
     this.want();

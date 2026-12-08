@@ -29,6 +29,7 @@ import { DiceLogView } from './diceLogView.mts';
 import { SheetView } from './sheetView.mts';
 import { ActionsView } from './actionsView.mts';
 import { StrikeView } from './strikeView.mts';
+import { setStrikeFxReporter } from '../src/app/online/view/layers/strikeFxLayer';
 import { DiceTrayView } from './diceTrayView.mts';
 import { fillList } from './fillList.mts';
 import { decodeImage } from './imageDecoder.mts';
@@ -227,6 +228,8 @@ const actions = new ActionsView({
   onRoll: (tokenId, roll) => session?.sendSheetRoll(tokenId, roll) ?? false,
   onStrike: (ask) => strikes?.aim(ask),
 });
+// Fork (diagnostics): what happens to each Strike animation goes to the GM's log.
+setStrikeFxReporter((text) => session?.sendClientLog(text));
 // Fork: a Golpe aimed at a token on the 2D map, checked and rolled by the GM's Atlas.
 const strikes = map ? new StrikeView({
   panel: element('strike-panel'),
@@ -502,7 +505,13 @@ if (!target) {
       onSpells: (sceneId, spells, asks) => map.receiveSpells(sceneId, spells, asks),
       onAttackResult: (result) => strikes?.receive(result),
       onStrikeFx: (sceneId, fx) => map.receiveStrikeFx(sceneId, fx),
-      onFxFiles: (ids) => loader.setExtra(ids),
+      onFxFiles: (ids) => {
+        loader.setExtra(ids);
+        if (ids.length > 0) session?.sendClientLog(`fx-files ${ids.length}: ${ids.map((id) => `${id.slice(0, 8)} ${loader.phaseOf(id)}`).join('; ')}`);
+        // Diagnostics: where the newest file stands a few seconds later.
+        const last = ids[ids.length - 1];
+        if (last) for (const ms of [3000, 10000]) window.setTimeout(() => session?.sendClientLog(`file ${last.slice(0, 8)} after ${ms / 1000}s: ${loader.phaseOf(last)}`), ms);
+      },
       onSheets: (entries) => {
         sheets.receive(entries);
         actions.receive(entries);

@@ -7,6 +7,7 @@
  */
 import type { SessionHandler, SessionPlayer } from '../GmSession';
 import type { SceneSession } from '../scene/sceneContracts';
+import type { ControlMessage } from '../protocol';
 import { admitted } from '../scene/slotAudience';
 
 /** At most this many files in a session: older ones leave the list. */
@@ -27,6 +28,7 @@ export class StrikeFiles implements SessionHandler {
   private readonly listeners = new Set<() => void>();
   private unuse: (() => void) | null = null;
   private stopped = false;
+  private readonly logged = new Map<string, number[]>();
 
   constructor(private readonly options: StrikeFilesOptions) {}
 
@@ -41,6 +43,16 @@ export class StrikeFiles implements SessionHandler {
     this.unuse = null;
     this.ids.clear();
     this.listeners.clear();
+  }
+
+  /** Diagnostics: what a player's page says it did with an animation, in the GM's log (at most a few lines a second). */
+  onMessage(player: SessionPlayer, message: ControlMessage): void {
+    if (message.type !== 'client-log') return;
+    const now = Date.now();
+    const recent = (this.logged.get(player.playerId) ?? []).filter((at) => now - at < 1000);
+    if (recent.length >= 5) return;
+    this.logged.set(player.playerId, [...recent, now]);
+    console.info(`[Atlas VTT Connect] Page of ${player.name}: ${message.text.replace(/[\u0000-\u001f]/g, ' ')}`);
   }
 
   onAdmitted(player: SessionPlayer): void {
