@@ -761,3 +761,17 @@ button:disabled { opacity: 0.5; cursor: default; }
 /* The turn banner (atlas-turn-banner.css draws it; the markup is Atlas's, `turnBannerView.mts`): over the whole table, 2D or 3D,
    above the lists and tools, under a cutscene's black. It takes no clicks. */
 .table .turn-banner { z-index: 10; }
+
+/* Era das Cinzas: the "Ações" panel above the card (actionPanel.mts). */
+.sheet-actions { margin: 0 0 10px; border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; background: var(--card); }
+.sheet-actions > summary { cursor: pointer; font-weight: 700; font-size: 13px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.sheet-actions-group { margin-top: 6px; }
+.sheet-actions-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--accent); margin: 4px 0 2px; }
+.sheet-actions-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; padding: 3px 0; border-top: 1px solid var(--border); }
+.sheet-actions-row:first-of-type { border-top: 0; }
+.sheet-actions-name { font-size: 13px; font-weight: 600; }
+.sheet-actions-cost { font-size: 11px; color: var(--muted); letter-spacing: -0.1em; }
+.sheet-actions-buttons { display: flex; flex-wrap: wrap; gap: 4px; }
+.sheet-actions-button { min-height: 28px; padding: 3px 10px; font-size: 12px; border-radius: 6px; }
+.sheet-actions-button.is-damage { background: var(--card); color: var(--text); border: 1px solid var(--accent); }
+.sheet-actions-button.is-other { background: var(--card); color: var(--text); border: 1px solid var(--border); }

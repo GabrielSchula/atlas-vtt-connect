@@ -10,6 +10,7 @@ import { ABILITY_NAMES, modifierOf, rollableName, textParts, type AdvantageSide,
 import { toolIconUrl, type ToolIconName } from '../src/app/online/page/toolIcons';
 import { iconElement } from './icons.mts';
 import { renderCard } from './cardView.mts';
+import { actionPanel } from './actionPanel.mts';
 
 export interface SheetViewOptions {
   panel: HTMLElement;
@@ -234,11 +235,18 @@ export function sheetContent(entry: TokenSheet, doc: Document, roll: RollMaker, 
   // Atlas's card, as the GM sees it, where the GM's Atlas drew one: it carries its own name.
   const card = entry.card ? el('div', 'sheet-card') : null;
   if (card && entry.card) {
-    renderCard(card, entry.card, (link, index, cardRoll) => {
+    const cardEntry = entry.card;
+    renderCard(card, cardEntry, (link, index, cardRoll) => {
       if (!bindRoll) return;
       link.classList.add('is-connect-roll');
       bindRoll(link, { kind: 'card', index, text: cardRoll.text }, `${cardRoll.label}: ${cardRoll.formula}`, mayHaveAdvantage(cardRoll.formula));
     });
+    // Era das Cinzas: the card's actions as buttons above it (only where its rolls can be made).
+    const panel = bindRoll ? actionPanel(card, doc, (button, index) => {
+      const cardRoll = cardEntry.rolls[index];
+      if (cardRoll) bindRoll(button, { kind: 'card', index, text: cardRoll.text }, `${cardRoll.label}: ${cardRoll.formula}`, mayHaveAdvantage(cardRoll.formula));
+    }) : null;
+    if (panel) parts.push(panel);
     parts.push(card);
   } else parts.push(el('h3', 'sheet-name', entry.name ?? sheet?.name ?? 'Token'));
   if (sheet?.subtitle && !card) parts.push(el('p', 'sheet-subtitle', sheet.subtitle));

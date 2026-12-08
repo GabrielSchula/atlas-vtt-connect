@@ -431,6 +431,17 @@
   .sheet-body { display: grid; gap: 8px; font-size: var(--font-ui-small); line-height: 1.45; user-select: text; }
   .sheet-body p, .sheet-body h3, .sheet-body h4 { margin: 0; }
   .sheet-name { font-size: var(--font-ui-large); }
+  // Era das Cinzas: the "Ações" panel above the card (online-client/actionPanel.mts).
+  .sheet-actions { margin: 0 0 10px; border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; background: var(--card); }
+  .sheet-actions > summary { cursor: pointer; font-weight: 700; font-size: var(--font-ui-small); text-transform: uppercase; color: var(--muted); }
+  .sheet-actions-group { margin-top: 6px; }
+  .sheet-actions-title { font-size: var(--font-ui-smaller); font-weight: 700; text-transform: uppercase; color: var(--text-accent); margin: 4px 0 2px; }
+  .sheet-actions-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; padding: 3px 0; border-top: 1px solid var(--border); }
+  .sheet-actions-name { font-weight: 600; }
+  .sheet-actions-cost { font-size: var(--font-ui-smaller); color: var(--muted); }
+  .sheet-actions-buttons { display: flex; flex-wrap: wrap; gap: 4px; }
+  .sheet-actions-button { min-height: 28px; padding: 3px 10px; font-size: var(--font-ui-small); border-radius: 6px; }
+  .sheet-actions-button.is-damage, .sheet-actions-button.is-other { background: var(--card); color: var(--text); border: 1px solid var(--border); }
   .sheet-subtitle, .sheet-empty { color: var(--text-muted); font-style: italic; }
   .sheet-numbers { display: grid; gap: 4px; padding: 8px; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); }
   .sheet-number { display: flex; align-items: center; gap: 8px; }
