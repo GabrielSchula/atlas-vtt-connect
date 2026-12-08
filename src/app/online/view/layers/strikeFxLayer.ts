@@ -26,7 +26,7 @@ interface Playing extends StrikeFx {
 }
 
 /** How long a file not yet on the page is waited for. */
-const WAIT_MS = 5000;
+const WAIT_MS = 12_000;
 /** The longest an animation plays, whatever the file says. */
 const MAX_PLAY_MS = 8000;
 const MAX_PLAYING = 6;

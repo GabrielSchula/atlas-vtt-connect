@@ -305,7 +305,8 @@ export class SheetHost implements SessionHandler {
       answer.animation
         .then(async (animation) => {
           const id = animation ? await files.idFor(animation.file) : null;
-          if (animation && id) this.strikeFx(slot.sceneId, message.tokenId, message.target, id, animation.feet);
+          const sentTo = animation && id ? this.strikeFx(slot.sceneId, message.tokenId, message.target, id, animation.feet) : 0;
+          console.info(`[Atlas VTT Connect] Strike animation: ${animation ? animation.file : 'none from Combat+'}; ${id ? 'fingerprinted' : 'not fingerprinted'}; sent to ${sentTo} player(s).`);
         })
         .catch((error: unknown) => console.warn("[Atlas VTT Connect] Could not send a Strike's animation:", error));
     }
@@ -367,15 +368,18 @@ export class SheetHost implements SessionHandler {
   }
 
   /** A Strike's animation to every player of the scene who sees both tokens, where they see them. */
-  private strikeFx(sceneId: string, from: string, to: string, video: string, feet: number | null): void {
+  private strikeFx(sceneId: string, from: string, to: string, video: string, feet: number | null): number {
     const { projection, session } = this.options;
+    let count = 0;
     for (const playerId of projection.audience(sceneId)) {
       const sent = projection.slotOf(playerId)?.lastSent;
       const a = sent && Object.hasOwn(sent.tokens, from) ? sent.tokens[from] : undefined;
       const b = sent && Object.hasOwn(sent.tokens, to) ? sent.tokens[to] : undefined;
       if (!sent || !a || !b) continue;
       session.send(playerId, { v: 1, type: 'strike-fx', sceneId: sent.sceneId, from: { x: a.x, y: a.y }, to: { x: b.x, y: b.y }, video, feet });
+      count++;
     }
+    return count;
   }
 
   private prunePending(): void {
