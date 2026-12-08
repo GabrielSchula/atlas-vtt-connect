@@ -3,7 +3,10 @@ import { describe, expect, it, vi } from 'vitest';
 import type { SessionHandler, SessionPlayer } from '../../../src/app/online/GmSession';
 import { TokenControl } from '../../../src/app/online/control/TokenControl';
 import { decodeControl, encodeControl, type ControlMessage } from '../../../src/app/online/protocol';
-import { SheetHost } from '../../../src/app/online/tools/SheetHost';
+import { SheetHost, type SheetHostOptions, type UseHook } from '../../../src/app/online/tools/SheetHost';
+import { cardUse, cleanUsePlan, isUseReply, useBaseName } from '../../../packages/atlas-host/src/sheets/uses';
+import { critMark } from '../../../src/app/online/page/diceLogModel';
+import { isDiceLogEntry } from '../../../src/app/online/tools/toolMessages';
 import { attackFormula, degreeOf, rangeCheck, strikeRange, withPart } from '../../../packages/atlas-host/src/sheets/strikes';
 import type { SheetCard } from '../../../packages/atlas-host/src/sheets/sheetCards';
 
@@ -50,7 +53,7 @@ const CARD: SheetCard = {
   rolls: [{ formula: '1d20+9', text: '+9', label: 'Espada longa · 1 ação' }, { formula: '1d8+4', text: '1d8+4', label: 'Espada longa · 1 ação' }],
 } as unknown as SheetCard;
 
-function world(ogreAt = { x: 75, y: 25 }, d20 = 12, blocked = false) {
+function world(ogreAt = { x: 75, y: 25 }, d20 = 12, blocked = false, extras: Partial<SheetHostOptions> = {}) {
   const sent: Array<[string, ControlMessage]> = [];
   let handler: SessionHandler | null = null;
   const tokens: Record<string, unknown> = {
@@ -95,12 +98,13 @@ function world(ogreAt = { x: 75, y: 25 }, d20 = 12, blocked = false) {
     onStrike: () => ({ blocked }),
     askDamage: (_question, answer) => { asked = answer; return { hide: () => undefined }; },
     rollFor,
+    ...extras,
   });
   host.start();
   control.set('hero', 'p1', true);
   const send = (message: ControlMessage): void => handler?.onMessage?.(ANA, message);
   const results = () => sent.filter(([, m]) => m.type === 'attack-result').map(([, m]) => (m as Extract<ControlMessage, { type: 'attack-result' }>).result);
-  return { send, results, rolls, setHp, answer: (choice: 'full' | 'half' | 'none') => asked?.(choice) };
+  return { sent, send, results, rolls, setHp, asked: () => asked !== null, answer: (choice: 'full' | 'half' | 'none') => asked?.(choice) };
 }
 
 const ATTACK = { v: 1, type: 'sheet-attack', tokenId: 'hero', attackId: 'a1', attack: { index: 0, text: '+9' }, damage: { index: 1, text: '1d8+4' }, target: 'ogre' } as const;
@@ -196,5 +200,100 @@ describe('Strikes: the animation files', () => {
     expect(sent).toEqual([['p1', { v: 1, type: 'fx-state', sceneId: 's1', effects: [{ id: 'bite', video: VIDEO, cx: 100, cy: 50, w: 50, h: 40, rot: 0, loop: false, age: 120 }] }]]);
     expect(decodeControl(encodeControl(sent[0]![1]))).toMatchObject({ kind: 'message' });
     host.stop();
+  });
+});
+
+describe('Strikes: the damage from the menu', () => {
+  it('rolls the damage roll of a Strike that hit as its damage, doubled on a critical hit, and asks the GM', () => {
+    const w = world(undefined, 20);
+    w.send(ATTACK);
+    w.send({ v: 1, type: 'sheet-roll', tokenId: 'hero', roll: { kind: 'card', index: 1, text: '1d8+4' } });
+    expect(w.rolls[1]).toBe('(1d8+4)*2');
+    expect(w.asked()).toBe(true);
+    // Taken once: the next is a plain roll.
+    w.send({ v: 1, type: 'sheet-roll', tokenId: 'hero', roll: { kind: 'card', index: 1, text: '1d8+4' } });
+    expect(w.rolls[2]).toBe('1d8+4');
+  });
+
+  it('rolls it plainly without a hit', () => {
+    const w = world(undefined, 3);
+    w.send(ATTACK);
+    w.send({ v: 1, type: 'sheet-roll', tokenId: 'hero', roll: { kind: 'card', index: 1, text: '1d8+4' } });
+    expect(w.rolls[1]).toBe('1d8+4');
+    expect(w.asked()).toBe(false);
+  });
+});
+
+describe('Rolls: their colour', () => {
+  it('goes by the degree where the GM graded it, else by the critical rule', () => {
+    expect(critMark({ degree: 3, crit: 'low' })).toBe('is-crit-success');
+    expect(critMark({ degree: 0 })).toBe('is-crit-fail');
+    expect(critMark({ degree: 2, crit: 'high' })).toBeNull();
+    expect(critMark({ crit: 'high' })).toBe('is-crit-success');
+    const entry = { id: 'r1', name: 'Ana: Espada', formula: '1d20+9', dice: [], modifier: 9, total: 20, at: 0 };
+    expect(isDiceLogEntry({ ...entry, degree: 3 })).toBe(true);
+    expect(isDiceLogEntry({ ...entry, degree: 4 })).toBe(false);
+  });
+});
+
+const USE_CARD: SheetCard = {
+  ...CARD,
+  html: '<div class="atlas-sb-trait"><span class="sfx-sb-cast" data-spell="Raio Elétrico"></span><span class="atlas-sb-trait-name">Raio Elétrico</span> Uma linha de 60 ft.</div>'
+    + '<div class="atlas-sb-trait"><span class="sfx-sb-cast is-ability" data-spell="Sopro · 2 ações"></span><span class="atlas-sb-trait-name">Sopro</span> Cone de 15 ft.</div>',
+} as SheetCard;
+
+describe('Usar: the GM', () => {
+  const setup = (plan: Record<string, unknown>, ogreAt?: { x: number; y: number }) => {
+    const calls: UseHook[] = [];
+    const w = world(ogreAt, 12, false, {
+      readCard: () => USE_CARD,
+      onUse: (use) => {
+        calls.push(use);
+        return Promise.resolve(use.step === 'plan' ? { plan } : { done: true });
+      },
+    });
+    const replies = () => w.sent.filter(([, m]) => m.type === 'use-reply').map(([, m]) => (m as Extract<ControlMessage, { type: 'use-reply' }>).reply);
+    return { w, calls, replies };
+  };
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('reads a button of the card and its words', () => {
+    expect(cardUse(USE_CARD.html, 'Sopro · 2 ações')).toEqual({ ability: true, text: 'Sopro Cone de 15 ft.' });
+    expect(cardUse(USE_CARD.html, 'Raio Elétrico')?.ability).toBe(false);
+    expect(cardUse(USE_CARD.html, 'Bola de Fogo')).toBeNull();
+    expect(useBaseName('Azagaia · 1 ação')).toBe('Azagaia');
+    expect(cleanUsePlan({ kind: 'point', name: 'Bola', size: 20.04, range: 500, count: 99 })).toEqual({ kind: 'point', name: 'Bola', size: 20, range: 500, count: 12 });
+    expect(cleanUsePlan({ kind: 'nope', name: 'x' })).toBeNull();
+    expect(isUseReply({ useId: 'u1', refused: 'range' })).toBe(true);
+  });
+
+  it('answers the plan, then does it at a target in range', async () => {
+    const { w, calls, replies } = setup({ kind: 'target', name: 'Raio Elétrico', range: 30, count: 1 });
+    w.send({ v: 1, type: 'sheet-use', tokenId: 'hero', useId: 'u1', name: 'Raio Elétrico', step: 'plan' });
+    await flush();
+    expect(replies()).toEqual([{ useId: 'u1', plan: { kind: 'target', name: 'Raio Elétrico', range: 30, count: 1 } }]);
+    w.send({ v: 1, type: 'sheet-use', tokenId: 'hero', useId: 'u1', name: 'Raio Elétrico', step: 'cast', targets: ['ogre'] });
+    await flush();
+    expect(calls.at(-1)).toMatchObject({ step: 'cast', casterId: 'hero', ability: false, targets: ['ogre'], mapPath: 'm.atlasmap', viewId: 'v1' });
+    expect(replies().at(-1)).toEqual({ useId: 'u1', done: true });
+  });
+
+  it('refuses a target out of range, a name the card lacks and a token the player does not control', async () => {
+    const { w, calls, replies } = setup({ kind: 'target', name: 'Raio Elétrico', range: 10 }, { x: 225, y: 25 });
+    w.send({ v: 1, type: 'sheet-use', tokenId: 'hero', useId: 'u1', name: 'Raio Elétrico', step: 'cast', targets: ['ogre'] });
+    await flush();
+    expect(replies().at(-1)).toEqual({ useId: 'u1', refused: 'range' });
+    w.send({ v: 1, type: 'sheet-use', tokenId: 'hero', useId: 'u2', name: 'Bola de Fogo', step: 'plan' });
+    await flush();
+    expect(replies().at(-1)).toEqual({ useId: 'u2', refused: 'unknown' });
+    w.send({ v: 1, type: 'sheet-use', tokenId: 'ogre', useId: 'u3', name: 'Raio Elétrico', step: 'plan' });
+    await flush();
+    expect(replies().at(-1)).toEqual({ useId: 'u3', refused: 'failed' });
+    expect(calls.every((call) => call.step === 'plan')).toBe(true);
+  });
+
+  it('carries the messages', () => {
+    expect(decodeControl(encodeControl({ v: 1, type: 'sheet-use', tokenId: 'hero', useId: 'u1', name: 'Sopro · 2 ações', step: 'cast', point: { x: 10, y: 20 } }))).toMatchObject({ kind: 'message' });
+    expect(decodeControl(encodeControl({ v: 1, type: 'sheet-use', tokenId: 'hero', useId: 'u 1', name: 'x', step: 'cast' }))).not.toMatchObject({ kind: 'message' });
   });
 });

@@ -128,6 +128,17 @@ export interface TargetRequest {
   onPick(tokenId: string): void;
 }
 
+/** A Usar waiting for a spot or a direction on the map (fork, `useView.mts`). */
+export interface PointRequest {
+  /** The user's token: the distance is measured from it. */
+  from: string;
+  /** A ring this many feet across its middle follows the pointer (a burst's radius). */
+  radiusFeet?: number;
+  /** The spot under the pointer, in the scene's units, and its distance in feet from `from` (null without a grid). */
+  onHover(point: { x: number; y: number } | null, feet: number | null): void;
+  onPick(point: { x: number; y: number }): void;
+}
+
 export class MapView {
   private readonly camera: CameraController;
   private readonly renderer: PlayerViewRenderer;
@@ -155,6 +166,9 @@ export class MapView {
   private modifier = false;
   /** A Strike waiting for its target (fork): a click on a token picks it instead of selecting it. */
   private targeting: TargetRequest | null = null;
+  /** A Usar waiting for a spot (fork), and the ring that shows its area. */
+  private pointing: PointRequest | null = null;
+  private ring: HTMLElement | null = null;
   /** Where the last press began, so a click that dragged (a pan) does not select. */
   private pressedAt: { x: number; y: number } | null = null;
   /** What the toolbar was last told. */
@@ -260,6 +274,55 @@ export class MapView {
     if (!this.targeting) return;
     this.targeting = null;
     this.options.canvas.classList.remove('is-targeting');
+  }
+
+  /** Fork: waits for the player to click a spot of the map (a burst's middle, a cone's direction); `cancelPoint` ends it. */
+  pickPoint(request: PointRequest): void {
+    this.pointing = request;
+    this.options.canvas.classList.add('is-targeting');
+    this.updatePointing();
+  }
+
+  cancelPoint(): void {
+    if (!this.pointing) return;
+    this.pointing = null;
+    this.options.canvas.classList.remove('is-targeting');
+    if (this.ring) this.ring.hidden = true;
+  }
+
+  /** The ring under the pointer and the distance, while a spot is wanted. */
+  private updatePointing(): void {
+    const pointing = this.pointing;
+    if (!pointing) return;
+    const scene = this.scene;
+    if (!scene || !this.hover) {
+      if (this.ring) this.ring.hidden = true;
+      pointing.onHover(null, null);
+      return;
+    }
+    const world = this.camera.toWorld(this.hover);
+    const from = scene.tokens[pointing.from];
+    const grid = scene.measurement.snapGrid ?? scene.grid;
+    const perFoot = grid && grid.size > 0 && scene.measurement.unitDistance > 0 ? grid.size / scene.measurement.unitDistance : null;
+    const feet = from && perFoot ? Math.round(Math.hypot(world.x - from.x, world.y - from.y) / perFoot) : null;
+    pointing.onHover(world, feet);
+    if (!pointing.radiusFeet || !perFoot) {
+      if (this.ring) this.ring.hidden = true;
+      return;
+    }
+    const canvas = this.options.canvas;
+    if (!this.ring) {
+      this.ring = canvas.ownerDocument.createElement('div');
+      this.ring.className = 'aim-ring';
+      canvas.insertAdjacentElement('afterend', this.ring);
+    }
+    const rect = canvas.getBoundingClientRect();
+    const size = 2 * pointing.radiusFeet * perFoot * this.camera.current().zoom;
+    this.ring.hidden = false;
+    this.ring.style.left = `${rect.left + this.hover.x}px`;
+    this.ring.style.top = `${rect.top + this.hover.y}px`;
+    this.ring.style.width = `${size}px`;
+    this.ring.style.height = `${size}px`;
   }
 
   /** Combat+'s animations on a scene now (fork, `fx-state`). */
@@ -594,6 +657,7 @@ export class MapView {
    * selected or held, nor with Ctrl or Cmd down); a readable pin's title by the pointer when no token is there.
    */
   private updateHoverCard(): void {
+    this.updatePointing();
     const scene = this.scene;
     const hovered = scene && this.hover && !this.moves.isDragging()
       ? tokenAt(scene, this.moves.overlay().positions, this.camera.toWorld(this.hover))
@@ -695,6 +759,14 @@ export class MapView {
       if (from && Math.hypot(event.clientX - from.x, event.clientY - from.y) > CLICK_TOLERANCE) return;
       const rect = canvas.getBoundingClientRect();
       const point = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      // A Usar waiting for a spot takes the click, whatever is there.
+      const pointing = this.pointing;
+      if (pointing && this.scene) {
+        const world = this.camera.toWorld(point);
+        this.cancelPoint();
+        pointing.onPick({ x: world.x, y: world.y });
+        return;
+      }
       // A Strike waiting for its target takes a click on any other token, whatever the tool.
       const targeting = this.targeting;
       if (targeting && this.scene) {

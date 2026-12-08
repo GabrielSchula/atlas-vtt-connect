@@ -26,6 +26,7 @@ import { buildPlayerSheet } from '../../../../packages/atlas-host/src/sheets/tem
 import { cardRollFormula, type SheetCard } from '../../../../packages/atlas-host/src/sheets/sheetCards';
 import { applySheetEdit, PLAY_LIMITS, readPlayState, tokenHp, type SheetEdit } from '../../../../packages/atlas-host/src/sheets/playSheet';
 import { attackFormula, DAMAGE_WAIT_MS, DEGREE_NAMES, degreeOf, rangeCheck, strikeRange, withPart, type AttackResult, type Degree } from '../../../../packages/atlas-host/src/sheets/strikes';
+import { cardUse, cleanUsePlan, isUseRefusal, type UseReply } from '../../../../packages/atlas-host/src/sheets/uses';
 import { distanceBetweenTokens } from '../../../../packages/atlas-shared/src/app/measure/tokenDistance';
 import type { PlayerScene } from '../scene/sceneTypes';
 
@@ -58,6 +59,11 @@ export interface SheetHostOptions {
   armorClass?(token: TokenEntity): number | null;
   /** A player's Strike the GM's Atlas took: Combat+ plays its animation on the GM's map (fork, `pf2e-combat-ajustes`). */
   onStrike?(strike: { viewId: string; mapPath: string; attackerId: string; targetId: string; name: string; text: string; ranged: boolean }): StrikeAnswer | void;
+  /**
+   * A Usar / Conjurar button of a player's card, checked: what Combat+ does with it (`plan`), or done on the GM's map
+   * (`cast`), through the vault's own plugin (`pf2e-combat-ajustes`). Without it the buttons do nothing.
+   */
+  onUse?(use: UseHook): Promise<UseHookAnswer | null> | UseHookAnswer | null;
   /** Tells the GM how a player's Strike went. */
   notify?(text: string): void;
   /** Asks the GM whether to apply the damage a player rolled: in full, halved or not at all. */
@@ -66,6 +72,31 @@ export interface SheetHostOptions {
 }
 
 type AttackMessage = Extract<ControlMessage, { type: 'sheet-attack' }>;
+type UseMessage = Extract<ControlMessage, { type: 'sheet-use' }>;
+
+/** What the vault's hook is asked for a player's Usar (fork, `uses.ts`). */
+export interface UseHook {
+  step: 'plan' | 'cast';
+  viewId: string;
+  mapPath: string;
+  casterId: string;
+  /** The button's name on the card ("Azagaia · 1 ação", a spell's name). */
+  name: string;
+  ability: boolean;
+  /** An ability's words, which Combat+ reads its area from. */
+  text: string;
+  targets?: string[];
+  point?: { x: number; y: number };
+  /** Who uses it, for the GM's notice. */
+  player: string;
+}
+
+export interface UseHookAnswer {
+  plan?: unknown;
+  done?: boolean;
+  gm?: boolean;
+  refused?: string;
+}
 
 /** What the vault's Combat+ hook answers for a Strike: a wall in the way. Its animation reaches players as every Combat+ effect does (`FxHost`). */
 export interface StrikeAnswer {
@@ -80,6 +111,8 @@ interface PendingDamage {
   sceneId: string;
   viewId: string;
   formula: string;
+  /** The damage roll of the player's card: rolled from the Ações menu, it is this Strike's. */
+  damageIndex: number;
   strike: string;
   /** The target as the player sees it, and as the GM's map names it. */
   targetShown: string;
@@ -176,6 +209,7 @@ export class SheetHost implements SessionHandler {
   private readonly limit = new RateLimit(SHEET_LIMITS.rollsPerSecond);
   private readonly editLimit = new RateLimit(PLAY_LIMITS.editsPerSecond);
   private readonly attackLimit = new RateLimit(SHEET_LIMITS.rollsPerSecond);
+  private readonly useLimit = new RateLimit(SHEET_LIMITS.rollsPerSecond);
   private readonly pending = new Map<string, PendingDamage>();
   /** Edits are written one after another, so two quick clicks never read the same note. */
   private editing: Promise<unknown> = Promise.resolve();
@@ -222,12 +256,22 @@ export class SheetHost implements SessionHandler {
       this.sheetAttack(player, message);
       return;
     }
+    if (message.type === 'sheet-use') {
+      void this.sheetUse(player, message);
+      return;
+    }
     if (message.type === 'sheet-damage') {
       this.sheetDamage(player, message.attackId, message.bonus);
       return;
     }
     if (message.type !== 'sheet-roll' || !this.options.rollFor) return;
     if (!this.options.control.controls(player.playerId, message.tokenId) || !this.limit.allow(player.playerId, this.now())) return;
+    // The damage of a Strike of theirs that hit, rolled from the menu: rolled as that Strike's, and the GM asked.
+    const hit = message.roll.kind === 'card' ? this.pendingFor(player.playerId, message.tokenId, message.roll.index) : null;
+    if (hit) {
+      this.sheetDamage(player, hit, message.roll.bonus);
+      return;
+    }
     const found = this.sheetRoll(player, message.tokenId, message.roll);
     if (!found) return;
     // A side written into the text (`+5 adv`, Atlas 0.18) and the one the player asked for with Shift or Alt: opposite sides cancel.
@@ -310,9 +354,11 @@ export class SheetHost implements SessionHandler {
     const crit = degree === 3;
     if (hit && damageWritten) {
       this.prunePending();
+      // A new Strike of the token replaces the damage its last one was waiting for.
+      for (const [id, pending] of this.pending) if (pending.playerId === player.playerId && pending.tokenId === message.tokenId) this.pending.delete(id);
       this.pending.set(message.attackId, {
         playerId: player.playerId, tokenId: message.tokenId, targetId: message.target, sceneId: slot.sceneId, viewId: slot.tab.viewId,
-        formula: withoutWrittenSide(damageWritten).formula, strike, targetShown,
+        formula: withoutWrittenSide(damageWritten).formula, damageIndex: message.damage!.index, strike, targetShown,
         targetName: tokenName(target) || targetShown, crit, at: this.now(),
       });
     }
@@ -352,6 +398,90 @@ export class SheetHost implements SessionHandler {
       this.options.setHp?.(pending.viewId, pending.targetId, Math.max(0, hp.current - dealt));
     };
     if (this.options.askDamage) this.options.askDamage({ player: player.name, strike: pending.strike, target: pending.targetName, amount, crit: pending.crit }, answer);
+  }
+
+  /**
+   * A Usar / Conjurar of a player's card (fork, `uses.ts`): only from a token they control and their scene shows, a
+   * button their card has; its targets tokens they were sent, within its range, measured on the GM's map. Combat+ then
+   * does it on the GM's map, whose animation reaches the players who see it (`FxHost`).
+   */
+  private async sheetUse(player: SessionPlayer, message: UseMessage): Promise<void> {
+    const reply = (answer: Omit<UseReply, 'useId'>): void => {
+      this.options.session.send(player.playerId, { v: 1, type: 'use-reply', reply: { useId: message.useId, ...answer } });
+    };
+    const onUse = this.options.onUse?.bind(this.options);
+    if (!onUse || !this.options.control.controls(player.playerId, message.tokenId)) return reply({ refused: 'failed' });
+    if (!this.useLimit.allow(player.playerId, this.now())) return reply({ refused: 'busy' });
+    const slot = this.options.projection.slotOf(player.playerId);
+    const scene = this.sceneOf(player.playerId);
+    const sent = slot?.lastSent ?? null;
+    const token = scene?.snapshot.objects.tokens[message.tokenId];
+    if (!slot || !scene || !sent || !isCharacter(token) || !Object.hasOwn(scene.shown, message.tokenId)) return reply({ refused: 'map' });
+    const card = this.cardOf(token);
+    const found = card ? cardUse(card.html, message.name) : null;
+    if (!found) return reply({ refused: 'unknown' });
+    const hook: UseHook = {
+      step: 'plan', viewId: slot.tab.viewId, mapPath: slot.mapPath, casterId: message.tokenId, name: message.name,
+      ability: found.ability, text: found.text, player: displayName(token) ?? player.name,
+    };
+    const ask = async (use: UseHook): Promise<UseHookAnswer | null> => {
+      try {
+        return await onUse(use);
+      } catch (error) {
+        console.warn("[Atlas VTT Connect] Combat+ could not do a player's Usar:", error);
+        return null;
+      }
+    };
+    const planned = await ask(hook);
+    const plan = planned ? cleanUsePlan(planned.plan) : null;
+    if (!planned || !plan) return reply({ refused: isUseRefusal(planned?.refused) ? planned.refused : 'unknown' });
+    if (message.step === 'plan') return reply({ plan });
+
+    // The targets: tokens they were sent, in reach; a spot within the range (Combat+ keeps it there too).
+    const targets = (message.targets ?? []).filter((id, index, all) => all.indexOf(id) === index);
+    if (plan.kind === 'target') {
+      if (targets.length === 0 || targets.some((id) => !Object.hasOwn(sent.tokens, id) || !scene.snapshot.objects.tokens[id])) return reply({ refused: 'target' });
+      if (plan.range) {
+        for (const id of targets) {
+          const feet = this.feetBetween(token, scene.snapshot.objects.tokens[id]!, sent);
+          if (feet !== null && feet > plan.range + 0.01) return reply({ refused: 'range' });
+        }
+      }
+    }
+    if ((plan.kind === 'point' || plan.kind === 'aim') && !message.point) return reply({ refused: 'target' });
+    if (plan.kind === 'point' && plan.range && message.point) {
+      const feet = this.feetTo(token, message.point, sent);
+      if (feet !== null && feet > plan.range + this.cellFeet(sent)) return reply({ refused: 'range' });
+    }
+    const done = await ask({
+      ...hook, step: 'cast',
+      ...(plan.kind === 'target' ? { targets: targets.slice(0, plan.count ?? 1) } : {}),
+      ...((plan.kind === 'point' || plan.kind === 'aim') && message.point ? { point: { x: message.point.x, y: message.point.y } } : {}),
+    });
+    if (!done?.done) return reply({ refused: isUseRefusal(done?.refused) ? done.refused : 'failed' });
+    this.options.notify?.(`${hook.player}: ${plan.name}${done.gm ? ' (aguardando você posicionar)' : ''}`);
+    reply({ done: true, ...(done.gm ? { gm: true } : {}) });
+  }
+
+  /** Feet from a token to a spot of the GM's map, by the grid the player's scene was sent with; null without a grid. */
+  private feetTo(token: TokenEntity, point: { x: number; y: number }, sent: PlayerScene): number | null {
+    const grid = sent.measurement.snapGrid ?? sent.grid;
+    if (!grid || !(grid.size > 0)) return null;
+    return Math.round((Math.hypot(point.x - token.x, point.y - token.y) / grid.size) * sent.measurement.unitDistance * 100) / 100;
+  }
+
+  private cellFeet(sent: PlayerScene): number {
+    return sent.measurement.unitDistance || 5;
+  }
+
+  /** The latest Strike of `tokenId` by `playerId` that hit and waits for the damage roll at `index` of its card. */
+  private pendingFor(playerId: string, tokenId: string, index: number): string | null {
+    this.prunePending();
+    let found: { id: string; at: number } | null = null;
+    for (const [id, pending] of this.pending) {
+      if (pending.playerId === playerId && pending.tokenId === tokenId && pending.damageIndex === index && (!found || pending.at > found.at)) found = { id, at: pending.at };
+    }
+    return found?.id ?? null;
   }
 
   private prunePending(): void {
@@ -415,6 +545,7 @@ export class SheetHost implements SessionHandler {
     this.limit.retain(known);
     this.editLimit.retain(known);
     this.attackLimit.retain(known);
+    this.useLimit.retain(known);
     for (const [id, pending] of this.pending) if (!known.has(pending.playerId)) this.pending.delete(id);
   }
 

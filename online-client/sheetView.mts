@@ -26,6 +26,8 @@ export interface SheetViewOptions {
   onRoll(tokenId: string, roll: SheetRollRef): boolean;
   /** Asks the GM to change the playing part of the sheet of `tokenId`; without it the Mesa tab is not offered. */
   onEdit?(tokenId: string, edit: SheetEdit): boolean;
+  /** Fork: a Usar / Conjurar button of the card (`useView.mts`); without it they stay as they are. */
+  onUse?(tokenId: string, name: string): void;
   /** Whether this drawer's surface has the keyboard: inside Obsidian other panes' Escape must not close it. */
   active?: () => boolean;
   doc?: Document;
@@ -259,6 +261,7 @@ export class SheetView {
       body.ownerDocument,
       (roll, label, title, advantage) => this.rollButton(entry.tokenId, roll, label, title, advantage),
       (link, roll, title, advantage) => this.wireRoll(link, entry.tokenId, roll, title, advantage),
+      this.options.onUse ? (name) => this.options.onUse?.(entry.tokenId, name) : undefined,
     ) : []));
   }
 }
@@ -273,7 +276,7 @@ export type RollBinder = (link: HTMLElement, roll: SheetRollRef, title: string, 
  * the accent, with "current / max"), and its stat block, the rolls in it made by `roll`. The drawer and the Ctrl+hover
  * preview draw it alike.
  */
-export function sheetContent(entry: TokenSheet, doc: Document, roll: RollMaker, bindRoll?: RollBinder): HTMLElement[] {
+export function sheetContent(entry: TokenSheet, doc: Document, roll: RollMaker, bindRoll?: RollBinder, onUse?: (name: string) => void): HTMLElement[] {
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] => {
     const element = doc.createElement(tag);
     if (className) element.className = className;
@@ -294,7 +297,16 @@ export function sheetContent(entry: TokenSheet, doc: Document, roll: RollMaker, 
       if (!bindRoll) return;
       link.classList.add('is-connect-roll');
       bindRoll(link, { kind: 'card', index, text: cardRoll.text }, `${cardRoll.label}: ${cardRoll.formula}`, mayHaveAdvantage(cardRoll.formula));
-    });
+    }, onUse ? (button, name) => {
+      button.classList.add('is-connect-use');
+      const use = (event: Event): void => {
+        event.preventDefault();
+        event.stopPropagation();
+        onUse(name);
+      };
+      button.addEventListener('click', use);
+      button.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') use(event); });
+    } : undefined);
     parts.push(card);
   } else parts.push(el('h3', 'sheet-name', entry.name ?? sheet?.name ?? 'Token'));
   if (sheet?.subtitle && !card) parts.push(el('p', 'sheet-subtitle', sheet.subtitle));

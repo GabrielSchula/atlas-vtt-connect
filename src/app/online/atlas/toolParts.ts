@@ -6,7 +6,7 @@ import { DiceHost, foldedRequest, SHEET_AWARE_DICE } from '../tools/DiceHost';
 import { DEFAULT_DICE_RULES, offeredDiceRules } from '../tools/physicalRolls';
 import type { OfferedDiceRules } from '../tools/toolMessages';
 import { LaserRelay } from '../tools/LaserRelay';
-import { SheetHost } from '../tools/SheetHost';
+import { SheetHost, type UseHookAnswer } from '../tools/SheetHost';
 import { PingRelay } from '../tools/PingRelay';
 import { MeasureHost } from '../tools/MeasureHost';
 import { DoorRequests, type DoorToggle } from '../tools/DoorRequests';
@@ -125,6 +125,13 @@ export function sheetHostPart(atlas: Pick<AtlasExtension, 'rules'>, statblocks: 
       return { blocked: detail.blocked === true };
     },
     askDamage: showDamageNotice,
+    // Fork: a player's Usar / Conjurar, done by Combat+ through the same vault plugin; it answers a promise in `answer`.
+    onUse: (use) => {
+      const detail: typeof use & { answer?: unknown } = { ...use };
+      window.dispatchEvent(new CustomEvent('atlas-connect:use', { detail }));
+      const answer = detail.answer;
+      return answer instanceof Promise ? answer as Promise<UseHookAnswer | null> : null;
+    },
   });
 }
 

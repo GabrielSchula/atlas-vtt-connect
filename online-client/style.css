@@ -336,7 +336,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .dice-card:active { transform: scale(0.98); }
 .dice-card.is-entering { animation: atlas-connect-card-enter 0.35s cubic-bezier(0.23, 1, 0.32, 1) both; }
 .dice-card.is-exiting { animation: atlas-connect-card-exit 0.2s cubic-bezier(0.23, 1, 0.32, 1) both; }
-.dice-card.is-crit-success { --card-accent: #eab308; }
+.dice-card.is-crit-success { --card-accent: #2f9e44; }
 .dice-card.is-crit-fail { --card-accent: #ef4444; }
 .dice-card-corner {
   position: absolute; width: 40px; height: 40px; color: var(--card-accent); opacity: 0.6; pointer-events: none;
@@ -956,3 +956,66 @@ button:disabled { opacity: 0.5; cursor: default; }
 .strike-button.is-quiet:hover { color: var(--text); }
 .strike-button.is-damage { background: var(--strike-red); }
 .strike-panel[data-phase="aiming"] { border-color: color-mix(in oklch, var(--accent) 55%, var(--border)); }
+
+/* Fork: the panels where the player puts them (panelDock.mts): a column on either side, split top to bottom, or
+   floating. Narrow screens keep the bottom sheets above (no .is-docked or .is-floating there). */
+.dock {
+  position: absolute; top: var(--dock-top, 72px); bottom: 0; z-index: 2; width: var(--dock-width, 360px); max-width: 100%;
+  display: flex; flex-direction: column; background: var(--card); box-shadow: var(--shadow);
+}
+.dock-left { left: 0; border-right: 1px solid var(--border); border-top-right-radius: 16px; }
+.dock-right { right: 0; border-left: 1px solid var(--border); border-top-left-radius: 16px; }
+.dock-resize { position: absolute; top: 0; bottom: 0; width: 10px; z-index: 3; cursor: col-resize; touch-action: none; }
+.dock-left .dock-resize { right: -5px; }
+.dock-right .dock-resize { left: -5px; }
+.dock-resize:hover, .dock-resize:active { background: linear-gradient(90deg, transparent 4px, color-mix(in oklch, var(--accent) 60%, transparent) 4px 6px, transparent 6px); }
+.table .dock > .dock-panel.is-docked {
+  position: relative; inset: auto; width: auto; max-height: none; min-height: 96px; flex: 1 1 0; z-index: auto;
+  border: 0; border-radius: 0; box-shadow: none; background: transparent;
+}
+.dock-split {
+  flex: none; height: 9px; margin: 0 12px; cursor: row-resize; touch-action: none;
+  background: linear-gradient(var(--border), var(--border)) center / 100% 1px no-repeat;
+}
+.dock-split::after { content: ""; display: block; width: 28px; height: 3px; margin: 3px auto 0; border-radius: 2px; background: var(--border); }
+.dock-split:hover::after, .dock-split:active::after { background: var(--accent); }
+.table .dock-panel.is-floating {
+  position: absolute; inset: auto; max-height: none; max-width: none; z-index: 5; resize: both; overflow: auto;
+  background: var(--card); border: var(--panel-border) solid var(--border); border-radius: 16px; box-shadow: var(--shadow);
+  padding: var(--inset);
+}
+.table .menu.dock-panel.is-floating, .table .menu.dock-panel.is-docked { padding: 12px; }
+.dock-panel.is-dragging { opacity: 0.94; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35); }
+.dock-panel.is-docked > :is(.sheet-header, .dice-log-header, .menu-header),
+.dock-panel.is-floating > :is(.sheet-header, .dice-log-header, .menu-header) { cursor: grab; touch-action: none; }
+.dock-panel.is-dragging > :is(.sheet-header, .dice-log-header, .menu-header) { cursor: grabbing; }
+.panel-place { display: none; gap: 2px; margin-left: auto; }
+.dock-panel:is(.is-docked, .is-floating) .panel-place { display: flex; }
+.panel-place-button { width: 28px; height: 28px; border-radius: 6px; color: var(--muted); }
+.panel-place-button .tool-icon { width: 16px; height: 16px; }
+.panel-place-button[aria-pressed="true"] { color: var(--accent); background: color-mix(in oklch, var(--accent) 14%, transparent); }
+.dock-drop {
+  position: absolute; top: var(--dock-top, 72px); bottom: 0; z-index: 60; pointer-events: none; max-width: 60%;
+  background: color-mix(in oklch, var(--accent) 16%, transparent); border: 2px dashed var(--accent);
+}
+.dock-drop[data-side="left"] { left: 0; border-left: 0; border-radius: 0 16px 0 0; }
+.dock-drop[data-side="right"] { right: 0; border-right: 0; border-radius: 16px 0 0 0; }
+/* The map's own floating parts keep to what the columns leave of it. */
+@media (min-width: 721px) {
+  .top-stack, .toolbar { margin-left: var(--dock-left, 0px); margin-right: var(--dock-right, 0px); }
+  .top-stack, .toolbar { max-width: calc(100% - 32px - var(--dock-left, 0px) - var(--dock-right, 0px)); }
+}
+/* Fork: the rolls where the player dragged them (rollArea.mts). */
+.top-stack.is-placed {
+  position: absolute; left: calc(var(--roll-x) * 100%); top: calc(var(--roll-y) * 100%); transform: translateX(-50%);
+  margin: 0; justify-self: auto; align-self: auto; z-index: 4;
+}
+.dice-card, .dice-throw-header { pointer-events: auto; cursor: grab; }
+.top-stack.is-moving .dice-card, .top-stack.is-moving .dice-throw-header { cursor: grabbing; }
+.top-stack.is-moving * { animation: none !important; }
+/* Fork: a burst's area under the pointer while a Usar waits for its spot (mapView.pickPoint). */
+.aim-ring {
+  position: fixed; z-index: 3; transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none;
+  border: 2px solid color-mix(in oklch, var(--accent) 85%, white); background: color-mix(in oklch, var(--accent) 18%, transparent);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+}

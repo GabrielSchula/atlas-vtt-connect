@@ -26,6 +26,10 @@ import { AssetsPanel, rememberedKeep } from './assetsPanel.mts';
 import { createCanvasSurface } from '../src/app/online/view/canvasSurface';
 import { DiceDisplayView } from './diceDisplayView.mts';
 import { DiceLogView } from './diceLogView.mts';
+import { PanelDock } from './panelDock.mts';
+import { RollArea } from './rollArea.mts';
+import { UseView } from './useView.mts';
+import type { TokenSheet } from '../packages/atlas-host/src/sheets/sheets';
 import { SheetView } from './sheetView.mts';
 import { ActionsView } from './actionsView.mts';
 import { StrikeView } from './strikeView.mts';
@@ -221,11 +225,13 @@ const sheets = new SheetView({
   closeButton: element('sheet-close'), toggleButton: element('sheet-button'),
   onRoll: (tokenId, roll) => session?.sendSheetRoll(tokenId, roll) ?? false,
   onEdit: (tokenId, edit) => session?.sendSheetEdit(tokenId, edit) ?? false,
+  onUse: (tokenId, name) => uses.use(tokenId, name),
 });
 const actions = new ActionsView({
   button: element<HTMLButtonElement>('actions-button'), menu: element('actions-menu'),
   onRoll: (tokenId, roll) => session?.sendSheetRoll(tokenId, roll) ?? false,
   onStrike: (ask) => strikes?.aim(ask),
+  onUse: (tokenId, name) => uses.use(tokenId, name),
 });
 // Fork: a Golpe aimed at a token on the 2D map, checked and rolled by the GM's Atlas.
 const strikes = map ? new StrikeView({
@@ -233,14 +239,37 @@ const strikes = map ? new StrikeView({
   map,
   nameOf: (tokenId) => map.nameOf(tokenId),
   sendAttack: (request) => session?.sendSheetAttack(request) ?? false,
-  sendDamage: (attackId, bonus) => session?.sendSheetDamage(attackId, bonus) ?? false,
   rollPlain: (tokenId, roll) => session?.sendSheetRoll(tokenId, roll) ?? false,
 }) : null;
+// Fork: the card's Usar / Conjurar, done by Combat+ on the GM's map with what the player picks on theirs.
+let sheetEntries: readonly TokenSheet[] = [];
+const uses: UseView = new UseView({
+  panel: element('use-panel'),
+  map: map ?? null,
+  sheetOf: (tokenId) => sheetEntries.find((entry) => entry.tokenId === tokenId),
+  strike: (ask) => strikes?.aim(ask),
+  send: (request) => session?.sendSheetUse(request) ?? false,
+});
 const diceLog = new DiceLogView({
   panel: element('dice-log'), list: element('dice-log-list'), empty: element('dice-log-empty'),
   closeButton: element('dice-log-close'), toggleButton: element('dice-log-button'), toast: element('dice-toast'),
   onOwnRoll: (entry) => ownRolls.handle(entry),
 });
+// Fork: the panels docked left or right, split, or floating, where the player puts them.
+const panelDock = new PanelDock({
+  table,
+  panels: [
+    { id: 'sheet', element: element('sheet-panel'), header: element('sheet-panel').querySelector<HTMLElement>('.sheet-header')! },
+    { id: 'log', element: element('dice-log'), header: element('dice-log').querySelector<HTMLElement>('.dice-log-header')! },
+    { id: 'note', element: element('note-panel'), header: element('note-panel').querySelector<HTMLElement>('.sheet-header')! },
+    { id: 'menu', element: element('menu'), header: element('menu').querySelector<HTMLElement>('.menu-header')! },
+  ],
+  defaults: { sheet: 'left', note: 'left', log: 'right', menu: 'right' },
+  storage: () => { try { return localStorage; } catch { return null; } },
+});
+void panelDock;
+// Fork: the rolls where the player drags them.
+void new RollArea(table.querySelector<HTMLElement>('.top-stack')!, table, () => { try { return localStorage; } catch { return null; } });
 const toolbar = new PageToolbar({
   root: element('toolbar'),
   onTool: (tool) => map?.selectTool(tool),
@@ -501,9 +530,11 @@ if (!target) {
       onTemplates: (sceneId, templates) => map.receiveTemplates(sceneId, templates),
       onSpells: (sceneId, spells, asks) => map.receiveSpells(sceneId, spells, asks),
       onAttackResult: (result) => strikes?.receive(result),
+      onUseReply: (reply) => uses.receive(reply),
       onFxState: (sceneId, effects) => map.receiveFxState(sceneId, effects),
       onFxFiles: (ids) => loader.setExtra(ids),
       onSheets: (entries) => {
+        sheetEntries = entries;
         sheets.receive(entries);
         actions.receive(entries);
         map.setSheets(entries);

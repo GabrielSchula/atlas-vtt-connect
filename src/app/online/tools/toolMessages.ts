@@ -80,6 +80,11 @@ export interface DiceLogEntry {
   ability?: string;
   /** Rolled with advantage or disadvantage, as Atlas's toast tags it. */
   advantage?: 'advantage' | 'disadvantage';
+  /**
+   * Fork: PF2e's degree of success of a roll against a number the players never see (a Strike against the target's AC):
+   * 0 critical failure, 1 failure, 2 success, 3 critical success.
+   */
+  degree?: 0 | 1 | 2 | 3;
 }
 
 /** Someone's laser as a player receives it: new points of it, and whether it was let go. */
@@ -222,6 +227,7 @@ export function isDiceLogEntry(value: unknown): value is DiceLogEntry {
     && isFlag(value.mine)
     && (value.ability === undefined || isText(value.ability, 1, DICE_LIMITS.nameLength))
     && (value.advantage === undefined || value.advantage === 'advantage' || value.advantage === 'disadvantage')
+    && (value.degree === undefined || value.degree === 0 || value.degree === 1 || value.degree === 2 || value.degree === 3)
     && isFiniteNumber(value.modifier) && isFiniteNumber(value.total) && isFiniteNumber(value.at);
 }
 

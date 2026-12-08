@@ -13,6 +13,7 @@ import { isBoardCamera, isBoardCutscene, isBoardExtras, isBoardPart, isCutsceneK
 import { isSheetEdit, type SheetEdit } from '../../../packages/atlas-host/src/sheets/playSheet';
 import { isAssetId } from './assets/assetIds';
 import { isAttackId, isAttackResult, isCardRollRef, type AttackResult, type CardRollRef } from '../../../packages/atlas-host/src/sheets/strikes';
+import { isUseId, isUseName, isUsePoint, isUseReply, USE_LIMITS, type ScenePointLike, type UseReply } from '../../../packages/atlas-host/src/sheets/uses';
 
 /** One of Combat+'s animated effects as a player gets it (fork, `fx-state`): its file and its box on the map. */
 export interface FxEffect {
@@ -165,6 +166,13 @@ export type ControlMessage =
   | { v: 1; type: 'sheet-damage'; attackId: string; bonus?: number }
   /** GM to one player (fork): how their Strike went. */
   | { v: 1; type: 'attack-result'; result: AttackResult }
+  /**
+   * Player to GM (fork, `uses.ts`): a Usar / Conjurar button of their card, by its name: what it does (`plan`), or
+   * done with what they picked on the map (`cast`).
+   */
+  | { v: 1; type: 'sheet-use'; tokenId: string; useId: string; name: string; step: 'plan' | 'cast'; targets?: string[]; point?: ScenePointLike }
+  /** GM to one player (fork): its plan, or how it went. */
+  | { v: 1; type: 'use-reply'; reply: UseReply }
   /** GM to a player (fork, `FxHost`): Combat+'s animated effects on their scene now, as boxes of its map. */
   | { v: 1; type: 'fx-state'; sceneId: string; effects: FxEffect[] }
   /** GM to each player (fork): the Strike animation files of the session, which they may fetch and keep. */
@@ -230,7 +238,7 @@ type Vec3 = { x: number; y: number; z: number };
 
 /** What an admitted player may send besides `ping`, `pong` and `bye`; the GM drops every other type from a player. */
 export const PLAYER_MESSAGE_TYPES: ReadonlySet<ControlMessage['type']> = new Set<ControlMessage['type']>([
-  'scene-resync', 'token-move', 'dice-roll', 'dice-result', 'laser', 'sheet-roll', 'sheet-edit', 'sheet-attack', 'sheet-damage', 'map-ping', 'map-template', 'note-request', 'board-request', 'ar-view', 'ar-survey', 'map-spell', 'player-color', 'cutscene-ready', 'door-request',
+  'scene-resync', 'token-move', 'dice-roll', 'dice-result', 'laser', 'sheet-roll', 'sheet-edit', 'sheet-attack', 'sheet-damage', 'sheet-use', 'map-ping', 'map-template', 'note-request', 'board-request', 'ar-view', 'ar-survey', 'map-spell', 'player-color', 'cutscene-ready', 'door-request',
 ]);
 
 export type Decoded =
@@ -300,6 +308,10 @@ const VALIDATORS: Record<ControlMessage['type'], (m: Fields) => boolean> = {
     && isSceneId(m.target) && isModifier(m.bonus) && (m.side === undefined || (ADVANTAGE_SIDES as readonly unknown[]).includes(m.side)),
   'sheet-damage': (m) => isAttackId(m.attackId) && isModifier(m.bonus),
   'attack-result': (m) => isAttackResult(m.result),
+  'sheet-use': (m) => isSceneId(m.tokenId) && isUseId(m.useId) && isUseName(m.name) && (m.step === 'plan' || m.step === 'cast')
+    && (m.targets === undefined || (Array.isArray(m.targets) && m.targets.length <= USE_LIMITS.targets && m.targets.every(isSceneId)))
+    && (m.point === undefined || isUsePoint(m.point)),
+  'use-reply': (m) => isUseReply(m.reply),
   'fx-state': (m) => isSceneId(m.sceneId) && Array.isArray(m.effects) && m.effects.length <= 40 && m.effects.every(isFxEffect),
   'fx-files': (m) => Array.isArray(m.ids) && m.ids.length <= 40 && m.ids.every(isAssetId),
   'map-template': (m) => isSceneId(m.sceneId) && [m.add, m.remove, m.clear].filter((part) => part !== undefined).length === 1

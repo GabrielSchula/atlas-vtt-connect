@@ -10,7 +10,7 @@
  * log; a roll of their sheet is named from the GM's own copy of it, never by the player. More than 2 rolls a second
  * from one player, of either kind, are ignored. A `GmSession` handler, started after the token control host.
  */
-import { DEGREE_NAMES, degreeOf } from '../../../../packages/atlas-host/src/sheets/strikes';
+import { DEGREE_NAMES, degreeOf, type Degree } from '../../../../packages/atlas-host/src/sheets/strikes';
 import type { DiceRollRequest, DiceRollResult, Disposer } from '@atlas-vtt/api-types';
 import type { SessionHandler, SessionPlayer } from '../GmSession';
 import { MAX_CONTROL_MESSAGE_BYTES, type ControlMessage } from '../protocol';
@@ -42,12 +42,16 @@ export type PlayerRollRequest = DiceRollRequest & SheetRollExtras;
  */
 export const SHEET_AWARE_DICE = new WeakSet<object>();
 
-/** A Strike's name with PF2e's degree of success ("Espada longa → Goblin: Sucesso"), where its roll has a number to beat. */
-function withDegree(name: string, result: DiceRollResult): string {
+/**
+ * A Strike's name with PF2e's degree of success ("Espada longa → Goblin: Sucesso"), and the degree, where its roll has
+ * a number to beat; the name alone otherwise.
+ */
+function withDegree(name: string, result: DiceRollResult): { name: string; degree?: Degree } {
   const target = (result.source as { tabletopQol?: { target?: unknown } } | undefined)?.tabletopQol?.target;
-  if (typeof target !== 'number' || !Number.isFinite(target) || /: (Sucesso|Falha)/.test(name)) return name;
+  if (typeof target !== 'number' || !Number.isFinite(target)) return { name };
   const d20 = result.rolls.filter((die) => die.max === 20 && !(die as { dropped?: unknown }).dropped && !(die as { discarded?: unknown }).discarded);
-  return `${name}: ${DEGREE_NAMES[degreeOf(result.total, target, d20.length === 1 ? d20[0]!.value : null)]}`;
+  const degree = degreeOf(result.total, target, d20.length === 1 ? d20[0]!.value : null);
+  return { name: /: (Sucesso|Falha)/.test(name) ? name : `${name}: ${DEGREE_NAMES[degree]}`, degree };
 }
 
 /** Longest roll label Atlas's API takes (`rolledBy`). */
@@ -245,10 +249,12 @@ export class DiceHost implements SessionHandler {
     // A roll from a player's sheet reads "Anna: Dagger" in the players' log, as Atlas's toast names its ability.
     const named = result.rolledBy ? result.source?.abilityName?.trim() : undefined;
     // Fork: a player's Strike carries the target's AC (Tabletop QoL's target): the log says the degree, never the AC.
-    const ability = named ? withDegree(named, result) : named;
+    const graded = named ? withDegree(named, result) : null;
+    const ability = graded?.name ?? named;
     const roller = result.rolledBy ? playerName(result.rolledBy) : GM_ROLLER_NAME;
-    const base = diceLogEntry(result, ability ? `${roller}: ${ability}` : roller);
-    if (!base) return;
+    const logged = diceLogEntry(result, ability ? `${roller}: ${ability}` : roller);
+    if (!logged) return;
+    const base: DiceLogEntry = graded?.degree !== undefined ? { ...logged, degree: graded.degree } : logged;
     const { rolling } = this;
     const rolledBy = rolling && result.rolledBy === rolling.name ? rolling.playerId : null;
     const { projection } = this.options;

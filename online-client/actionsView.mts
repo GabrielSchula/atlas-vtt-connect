@@ -12,12 +12,15 @@ import { actionGroups } from './actionPanel.mts';
 import { sanitizeCardHtml } from './cardView.mts';
 import { iconElement } from './icons.mts';
 import { askModifier, wantsModifier } from './modifierDialog.mts';
+import { useBaseName } from '../packages/atlas-host/src/sheets/uses';
 import { advantageSide, mayHaveAdvantage } from './sheetView.mts';
 
 export interface ActionsViewOptions {
   button: HTMLButtonElement;
   menu: HTMLElement;
   onRoll(tokenId: string, roll: SheetRollRef): boolean;
+  /** Fork: Combat+'s Usar / Conjurar of an entry (`useView.mts`), by its button's name on the card. */
+  onUse?(tokenId: string, name: string): void;
   /** Fork: a Golpe's attack waits for its target on the map (`strikeView.mts`) instead of rolling at once. */
   onStrike?(strike: StrikeAsk): void;
 }
@@ -121,6 +124,13 @@ export class ActionsView {
     const holder = doc.createElement('div');
     holder.append(sanitizeCardHtml(card.html, doc));
     const groups = actionGroups(holder);
+    // Combat+'s Usar / Conjurar buttons on the card, by the name of the entry they stand before.
+    const plain = (text: string): string => useBaseName(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const uses = new Map<string, { name: string; ability: boolean }>();
+    for (const button of holder.querySelectorAll<HTMLElement>('.sfx-sb-cast[data-spell]')) {
+      const name = button.getAttribute('data-spell') ?? '';
+      if (name && !uses.has(plain(name))) uses.set(plain(name), { name, ability: button.classList.contains('is-ability') });
+    }
     if (groups.length === 0) parts.push(el('p', 'actions-empty', 'Nenhuma ação na ficha.'));
     for (const group of groups) {
       const box = el('section', 'actions-group');
@@ -183,6 +193,18 @@ export class ActionsView {
             this.options.onRoll(tokenId, side ? { ...ref, side } : ref);
           });
           rolls.append(button);
+        }
+        const use = group.title !== 'Golpes' && this.options.onUse ? uses.get(plain(action.name)) : undefined;
+        if (use) {
+          const button = el('button', 'actions-roll is-use', use.ability ? 'Usar' : 'Conjurar');
+          button.type = 'button';
+          button.setAttribute('aria-label', `${use.ability ? 'Usar' : 'Conjurar'} ${action.name} no mapa`);
+          const tokenId = entry.tokenId;
+          button.addEventListener('click', () => {
+            this.setOpen(false);
+            this.options.onUse?.(tokenId, use.name);
+          });
+          rolls.prepend(button);
         }
         head.append(name, rolls);
         row.append(head);

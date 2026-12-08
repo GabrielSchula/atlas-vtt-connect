@@ -26,11 +26,11 @@ import type { ArPose } from '../src/app/online/tools/arViews';
 import type { ArSurvey } from '../src/app/online/tools/arTable';
 import type { MeasureChoice } from '../src/app/online/view/tools/MeasureTool';
 import type { PlayerTool } from '../src/app/online/view/tools/PlayerTools';
-import type { MapView, TargetRequest, ToolState } from './mapView.mts';
+import type { MapView, PointRequest, TargetRequest, ToolState } from './mapView.mts';
 import type { FxEffect } from '../src/app/online/protocol';
 
 /** The 2D map's Strike targeting, where the view is the 2D map. */
-const aims = (view: SceneViewport): Pick<MapView, 'pickTarget' | 'cancelTarget' | 'feetBetween'> | null =>
+const aims = (view: SceneViewport): Pick<MapView, 'pickTarget' | 'cancelTarget' | 'pickPoint' | 'cancelPoint' | 'feetBetween'> | null =>
   'pickTarget' in view ? view as unknown as MapView : null;
 import type { ArMode } from './ar/arMode.mts';
 import { readArSettings } from './ar/arPrefs.mts';
@@ -498,6 +498,8 @@ export class SceneSwitch implements SceneViewport {
   // Fork: a Strike's target is picked on the 2D map; the 3D board has none to pick (`strikeView.mts`).
   pickTarget(request: TargetRequest): void { aims(this.view)?.pickTarget(request); }
   cancelTarget(): void { aims(this.view)?.cancelTarget(); }
+  pickPoint(request: PointRequest): void { aims(this.view)?.pickPoint(request); }
+  cancelPoint(): void { aims(this.view)?.cancelPoint(); }
   feetBetween(from: string, to: string): number | null { return aims(this.view)?.feetBetween(from, to) ?? null; }
   nameOf(tokenId: string): string | null { return this.scene?.tokens[tokenId]?.name ?? null; }
   receiveFxState(sceneId: string, effects: readonly FxEffect[]): void { if ('receiveFxState' in this.view) (this.view as unknown as MapView).receiveFxState(sceneId, effects); }

@@ -5,6 +5,7 @@
  */
 import type { SheetEdit } from '../../../packages/atlas-host/src/sheets/playSheet';
 import type { AttackResult } from '../../../packages/atlas-host/src/sheets/strikes';
+import type { UseReply } from '../../../packages/atlas-host/src/sheets/uses';
 import type { DiceSelection } from '@atlas-vtt/shared/rules';
 import { decodeControl, encodeControl, type ControlMessage, type DeviceProof, type FxEffect, type PresencePlayer, type TableProof } from './protocol';
 import { PlayerSceneInbox } from './playerSessionScene';
@@ -88,6 +89,8 @@ export interface PlayerSessionOptions {
   onSheets?(entries: readonly TokenSheet[]): void;
   /** How one of this player's Strikes went (fork, `attack-result`). */
   onAttackResult?(result: AttackResult): void;
+  /** What a Usar button does, or how it went (fork, `use-reply`). */
+  onUseReply?(reply: UseReply): void;
   /** Combat+'s animations on a scene now (fork, `fx-state`). */
   onFxState?(sceneId: string, effects: readonly FxEffect[]): void;
   /** The session's Strike animation files, to fetch and keep (fork, `fx-files`). */
@@ -289,6 +292,13 @@ export class PlayerSession {
     return true;
   }
 
+  /** A Usar / Conjurar button of the player's card (fork, `uses.ts`); false when it cannot go. */
+  sendSheetUse(request: Omit<Extract<ControlMessage, { type: 'sheet-use' }>, 'v' | 'type'>): boolean {
+    if (this.finished || this.state.status !== 'admitted' || !this.link) return false;
+    this.link.send('control', encodeControl({ v: 1, type: 'sheet-use', ...request }));
+    return true;
+  }
+
   /** Asks the GM to roll the damage of a Strike that hit (fork); false when it cannot go. */
   sendSheetDamage(attackId: string, bonus?: number): boolean {
     if (this.finished || this.state.status !== 'admitted' || !this.link) return false;
@@ -450,6 +460,9 @@ export class PlayerSession {
         break;
       case 'attack-result':
         this.options.onAttackResult?.(message.result);
+        break;
+      case 'use-reply':
+        this.options.onUseReply?.(message.reply);
         break;
       case 'fx-state':
         this.options.onFxState?.(message.sceneId, message.effects);

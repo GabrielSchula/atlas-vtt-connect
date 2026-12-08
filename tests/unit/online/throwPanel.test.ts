@@ -85,7 +85,7 @@ describe("the join page's thrown roll", () => {
   it("stacks the turn and move notices, the 3D board's notice, the roll toast and your throw under one another at the top of the map", () => {
     const page = new DOMParser().parseFromString(readFileSync(join(process.cwd(), 'online-client/index.html'), 'utf8'), 'text/html');
     const stack = page.querySelector('.top-stack');
-    expect([...stack!.querySelectorAll('[id]')].map((child) => child.id)).toEqual(['strike-panel', 'turn-notice', 'move-notice', 'board-notice', 'dice-toast', 'dice-throws']);
+    expect([...stack!.querySelectorAll('[id]')].map((child) => child.id)).toEqual(['strike-panel', 'use-panel', 'turn-notice', 'move-notice', 'board-notice', 'dice-toast', 'dice-throws']);
     const css = readFileSync(join(process.cwd(), 'online-client/style.css'), 'utf8');
     expect(css).toMatch(/\.top-stack \{[^}]*flex-direction: column/);
     expect(css).not.toMatch(/\.(move-notice|dice-toast|dice-throws) \{[^}]*grid-row/);

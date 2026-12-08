@@ -5,15 +5,15 @@
  * and whether the Strike reaches it (its range from the Golpe's words, measured as the GM's rules measure). A click
  * on a token in reach asks the GM (`sheet-attack`), whose Atlas checks it all again, plays the Strike's animation and
  * rolls the attack against the target's AC. The panel then goes: the dice, and the roll's name ("…: Sucesso"), tell
- * how it went. On a hit, once the dice have landed, it offers the damage roll (doubled on a critical hit), which the
- * player rolls themselves (`sheet-damage`; Ctrl: a modifier); a refusal (out of reach) says why. Escape or Cancelar
+ * how it went, coloured green on a critical success and red on a critical failure. On a hit the player rolls the damage
+ * from the Ações menu as any roll: the GM's Atlas knows it for this Strike's (doubled on a critical hit) and asks the GM
+ * whether to apply it. A refusal (out of reach) says why. Escape or Cancelar
  * give up; Sem alvo rolls the attack as before. Text only, never markup.
  */
 import { rangeCheck, rangeText, strikeRange, type AttackResult, type StrikeRange } from '../packages/atlas-host/src/sheets/strikes';
 import type { AdvantageSide, SheetRollRef } from '../packages/atlas-host/src/sheets/sheets';
 import type { StrikeAsk } from './actionsView.mts';
 import type { TargetRequest } from './mapView.mts';
-import { askModifier, wantsModifier } from './modifierDialog.mts';
 
 export interface StrikeViewOptions {
   panel: HTMLElement;
@@ -21,7 +21,6 @@ export interface StrikeViewOptions {
   /** A token's name as this player's scene shows it. */
   nameOf(tokenId: string): string | null;
   sendAttack(request: { tokenId: string; attackId: string; attack: { index: number; text: string }; damage: { index: number; text: string } | null; target: string; bonus?: number; side?: AdvantageSide }): boolean;
-  sendDamage(attackId: string, bonus?: number): boolean;
   /** Rolls the attack with no target, as a click on it did before. */
   rollPlain(tokenId: string, roll: SheetRollRef): boolean;
   /** Whether this page has the keyboard. */
@@ -37,8 +36,6 @@ const REFUSALS: Record<NonNullable<AttackResult['refused']>, string> = {
 };
 /** How long a refusal stays. */
 const REFUSAL_MS = 6000;
-/** The damage button waits for the attack's dice to land (Atlas's throw takes about two seconds). */
-const DICE_MS = 2600;
 
 type Phase =
   | { kind: 'idle' }
@@ -85,22 +82,16 @@ export class StrikeView {
     const { ask } = this.phase;
     if (this.timer !== null) window.clearTimeout(this.timer);
     this.timer = null;
-    // A miss needs nothing here: the dice and the roll's name ("…: Falha") tell it.
-    if (!result.refused && !result.damage) {
+    // A hit or a miss needs nothing here: the dice, their colour and the roll's name ("…: Sucesso") tell it, and the
+    // damage is rolled from the Ações menu.
+    if (!result.refused) {
       this.close();
       return;
     }
-    const show = (): void => {
-      this.phase = { kind: 'result', ask, result };
-      this.render();
-      if (result.refused) this.closeLater(REFUSAL_MS);
-    };
-    // A refusal rolled nothing: at once. A hit: once its dice have landed.
-    if (result.refused) show();
-    else this.timer = window.setTimeout(() => {
-      this.timer = null;
-      show();
-    }, DICE_MS);
+    // A refusal rolled nothing: at once.
+    this.phase = { kind: 'result', ask, result };
+    this.render();
+    this.closeLater(REFUSAL_MS);
   }
 
   dispose(): void {
@@ -221,25 +212,10 @@ export class StrikeView {
     } else {
       const { result } = phase;
       head.append(el('span', 'strike-target', `→ ${result.target}`));
-      if (result.refused) {
-        const text = result.refused === 'range' && result.distance !== undefined ? `Fora do alcance (${result.distance} ft).` : REFUSALS[result.refused];
-        parts.push(el('p', 'strike-line is-warning', text));
-      } else parts.push(el('p', 'strike-line', result.damage?.crit ? 'Crítico! Role o dano dobrado.' : 'Acertou! Role o dano.'));
+      const text = result.refused === 'range' && result.distance !== undefined ? `Fora do alcance (${result.distance} ft).` : REFUSALS[result.refused ?? 'roll'];
+      parts.push(el('p', 'strike-line is-warning', text));
       const actions = el('div', 'strike-actions');
-      const damage = result.damage;
-      if (damage) {
-        const roll = button(damage.crit ? 'Rolar dano ×2' : 'Rolar dano', 'strike-button is-damage', (event) => {
-          const send = (bonus: number): void => {
-            this.options.sendDamage(result.attackId, bonus || undefined);
-            this.close();
-          };
-          if (wantsModifier(event)) askModifier(doc, `${phase.ask.name}: dano`, false, null, (choice) => send(choice.bonus ?? 0));
-          else send(0);
-        });
-        roll.setAttribute('aria-label', `${damage.crit ? 'Rolar dano dobrado' : 'Rolar dano'} (Ctrl: modificador)`);
-        actions.append(roll);
-      }
-      actions.append(button(damage ? 'Descartar' : 'Fechar', 'strike-button is-quiet', () => this.close()));
+      actions.append(button('Fechar', 'strike-button is-quiet', () => this.close()));
       parts.push(actions);
     }
     panel.replaceChildren(...parts);

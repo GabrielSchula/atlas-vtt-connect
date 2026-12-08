@@ -67,7 +67,7 @@ const GUARD = `
  * variables its Obsidian or page gives inherited as they are, the GM's values only for the ones it does not give.
  * Nothing of the page's styles reaches in, or the card's out.
  */
-export function renderCard(host: HTMLElement, card: SheetCard, bind: CardRollBinder): void {
+export function renderCard(host: HTMLElement, card: SheetCard, bind: CardRollBinder, bindUse?: (button: HTMLElement, name: string) => void): void {
   const doc = host.ownerDocument;
   const shadow = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
   // The page's Content-Security-Policy (`style-src 'self'`) refuses a <style> element and style attributes: the card's
@@ -112,5 +112,12 @@ export function renderCard(host: HTMLElement, card: SheetCard, bind: CardRollBin
     const roll = card.rolls[index];
     if (roll) bind(link, index, roll);
     else link.removeAttribute('data-connect-roll');
+  }
+  // Fork: Combat+'s Usar / Conjurar buttons (`useView.mts`).
+  if (bindUse) {
+    for (const button of body.querySelectorAll<HTMLElement>('.sfx-sb-cast[data-spell]')) {
+      const name = button.getAttribute('data-spell') ?? '';
+      if (name) bindUse(button, name);
+    }
   }
 }

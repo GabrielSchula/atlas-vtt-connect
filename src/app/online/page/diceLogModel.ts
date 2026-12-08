@@ -9,6 +9,15 @@ import { diceRollerLabel } from '../split/splitCopy';
 import { DICE_LIMITS, type DiceLogEntry, type LoggedDie } from '../tools/toolMessages';
 
 /** Who rolled, as the log shows it: "Anna · Cave" while the roll carries its roller's scene (D7), else the name. */
+/**
+ * Fork: how a roll is coloured: by PF2e's degree where the GM graded it (green a critical success, red a critical
+ * failure, none for a plain success or failure, whatever the d20 showed), else by the dice set's critical rule.
+ */
+export function critMark(entry: Pick<DiceLogEntry, 'crit' | 'degree'>): 'is-crit-success' | 'is-crit-fail' | null {
+  if (entry.degree !== undefined) return entry.degree === 3 ? 'is-crit-success' : entry.degree === 0 ? 'is-crit-fail' : null;
+  return entry.crit ? (entry.crit === 'high' ? 'is-crit-success' : 'is-crit-fail') : null;
+}
+
 export function rollerLabel(entry: DiceLogEntry): string {
   return entry.scene ? diceRollerLabel(entry.name, entry.scene) : entry.name;
 }

@@ -24,6 +24,10 @@ export interface PageThrow {
   style: ThrowStyle;
   /** The player asked for reduced motion: the dice lie on their faces at once. */
   reduced: boolean;
+  /** Fork: its colour once landed (`critMark`): by the GM's degree of success, else by the critical rule. */
+  mark?: 'is-crit-success' | 'is-crit-fail' | null;
+  /** Fork: what was rolled ("Azagaia → Goblin: Sucesso"), over the dice; the formula where it is not named. */
+  label?: string;
 }
 
 /** `DiceRollPanel`'s times: how long the total stays, the ripcord per throw, the modifier's beat, the fade. */
@@ -55,7 +59,7 @@ export class ThrowPanel {
     this.root.setAttribute('role', 'group');
     this.root.setAttribute('aria-label', 'Your roll');
     const header = element('div', 'dice-throw-header');
-    header.append(element('span', 'dice-throw-label', result.formula));
+    header.append(element('span', 'dice-throw-label', roll.label || result.formula));
     const close = element('button', 'icon-button dice-throw-close', '×');
     close.type = 'button';
     close.setAttribute('aria-label', 'Hide roll');
@@ -118,7 +122,8 @@ export class ThrowPanel {
     if (this.landed || this.closed) return;
     this.landed = true;
     const { result, scene } = this.roll;
-    if (result.crit) this.root.classList.add(result.crit === 'high' ? 'is-crit-success' : 'is-crit-fail');
+    const mark = this.roll.mark !== undefined ? this.roll.mark : result.crit ? (result.crit === 'high' ? 'is-crit-success' : 'is-crit-fail') : null;
+    if (mark) this.root.classList.add(mark);
     const total = element('span', 'dice-throw-total', String(result.total - result.modifiers));
     this.slot.replaceChildren(total);
     const reveal = (): void => {

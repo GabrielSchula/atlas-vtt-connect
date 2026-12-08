@@ -7,7 +7,7 @@
  * or leave at once when clicked. Text only, never markup: everything comes from the GM. Shared with the Obsidian tab.
  */
 import { dieLabel } from '@atlas-vtt/shared/rules';
-import { DICE_TOAST_MS, dieExtreme, dieMarks, entryRolls, rollerLabel } from '../src/app/online/page/diceLogModel';
+import { critMark, DICE_TOAST_MS, dieExtreme, dieMarks, entryRolls, rollerLabel } from '../src/app/online/page/diceLogModel';
 import { toolIconUrl } from '../src/app/online/page/toolIcons';
 import { DICE_TOAST_KNOT_PATHS } from '../src/app/online/page/diceToastOrnament';
 import { dieTagOf, dieTagText } from '../src/app/online/tools/diceTags';
@@ -131,7 +131,8 @@ export class DiceToastView {
     const doc = this.container.ownerDocument;
     const card = doc.createElement('div');
     card.className = 'dice-card is-entering';
-    if (entry.crit) card.classList.add(entry.crit === 'high' ? 'is-crit-success' : 'is-crit-fail');
+    const mark = critMark(entry);
+    if (mark) card.classList.add(mark);
     card.setAttribute('role', 'status');
     for (const corner of CORNERS) {
       const svg = doc.createElementNS(SVG, 'svg');

@@ -7,7 +7,7 @@
  * a critical roll marked, and "+N more" for dice a large roll does not list. The log's rules live
  * in `PlayerDiceLog` (`src/app/online/page/diceLogModel.ts`).
  */
-import { dieExtreme, dieMarks, entryRolls, PlayerDiceLog, rollerLabel, type PlayerDiceLogOptions } from '../src/app/online/page/diceLogModel';
+import { critMark, dieExtreme, dieMarks, entryRolls, PlayerDiceLog, rollerLabel, type PlayerDiceLogOptions } from '../src/app/online/page/diceLogModel';
 import { dieLabel } from '@atlas-vtt/shared/rules';
 import { toolIconUrl } from '../src/app/online/page/toolIcons';
 import type { DiceLogEntry } from '../src/app/online/tools/toolMessages';
@@ -41,7 +41,8 @@ function text(className: string, content: string): HTMLSpanElement {
 function entryElement(entry: DiceLogEntry, tag: 'li' | 'div'): HTMLElement {
   const item = document.createElement(tag);
   item.className = 'dice-entry';
-  if (entry.crit) item.classList.add(entry.crit === 'high' ? 'is-crit-success' : 'is-crit-fail');
+  const mark = critMark(entry);
+  if (mark) item.classList.add(mark);
   const summary = document.createElement('div');
   summary.className = 'dice-entry-summary';
   summary.append(text('dice-entry-formula', entry.formula), text('dice-entry-eq', '='), text('dice-entry-total', String(entry.total)));
