@@ -5,9 +5,8 @@
  */
 import type { SheetEdit } from '../../../packages/atlas-host/src/sheets/playSheet';
 import type { AttackResult } from '../../../packages/atlas-host/src/sheets/strikes';
-import type { StrikeFx } from './view/layers/strikeFxLayer';
 import type { DiceSelection } from '@atlas-vtt/shared/rules';
-import { decodeControl, encodeControl, type ControlMessage, type DeviceProof, type PresencePlayer, type TableProof } from './protocol';
+import { decodeControl, encodeControl, type ControlMessage, type DeviceProof, type FxEffect, type PresencePlayer, type TableProof } from './protocol';
 import { PlayerSceneInbox } from './playerSessionScene';
 import type { BoardCamera, BoardCutscene, BoardExtras, CutsceneCamera } from './scene/boardTypes';
 import { CutsceneExtrasInbox, mergeBoardExtras } from './scene/cutsceneExtrasInbox';
@@ -89,8 +88,8 @@ export interface PlayerSessionOptions {
   onSheets?(entries: readonly TokenSheet[]): void;
   /** How one of this player's Strikes went (fork, `attack-result`). */
   onAttackResult?(result: AttackResult): void;
-  /** A Strike's animation on a scene (fork, `strike-fx`). */
-  onStrikeFx?(sceneId: string, fx: StrikeFx): void;
+  /** Combat+'s animations on a scene now (fork, `fx-state`). */
+  onFxState?(sceneId: string, effects: readonly FxEffect[]): void;
   /** The session's Strike animation files, to fetch and keep (fork, `fx-files`). */
   onFxFiles?(ids: readonly string[]): void;
   /** Someone else's ping, for the scene `sceneId`. */
@@ -452,8 +451,8 @@ export class PlayerSession {
       case 'attack-result':
         this.options.onAttackResult?.(message.result);
         break;
-      case 'strike-fx':
-        this.options.onStrikeFx?.(message.sceneId, { from: message.from, to: message.to, video: message.video, feet: message.feet });
+      case 'fx-state':
+        this.options.onFxState?.(message.sceneId, message.effects);
         break;
       case 'fx-files':
         this.options.onFxFiles?.(message.ids);

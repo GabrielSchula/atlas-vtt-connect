@@ -1,6 +1,7 @@
 /** The `Deps` of `OnlineSessionService` that come from Atlas: the presented scene, the collections' rules, Atlas's settings. */
 import type { AtlasExtension, DiceApi, LasersApi, LightingApi, TokensApi } from '@atlas-vtt/api-types';
 import type { Deps } from '../OnlineSessionService';
+import { fxEffectsOf } from '../tools/FxHost';
 import { liveLighting } from '../scene/sceneLighting';
 import type { DiceLookSource } from '../scene/sceneSources';
 import { presentedSource } from './presentedSource';
@@ -30,7 +31,7 @@ export interface OptionalNamespaces {
 
 export type AtlasSessionDeps = Pick<Deps,
   'presented' | 'views' | 'diceLook' | 'collectionGrid' | 'coneAngle' | 'movement' | 'resources' | 'conditions' | 'initiativeRules' | 'watchResources' | 'playerViewSettings' | 'dice' | 'diceRules' | 'laser' | 'lighting' | 'tokenControl' | 'sheets' | 'pings' | 'templates' | 'doors' | 'handout'
-  | 'tabScenes'
+  | 'tabScenes' | 'fxSource'
 >;
 
 /**
@@ -88,6 +89,16 @@ export function sessionDeps(atlas: SessionAtlas, { dice, lasers, lighting, token
     ...(dice ? { dice: diceHostPart(dice, diceRules, () => gmRollsShared(atlas.settings)), diceRules } : {}),
     ...(lasers ? { laser: laserRelayPart(lasers, atlas.settings) } : {}),
     pings: pingRelayPart(lasers),
+    // Fork: the vault's Combat+ hook (`pf2e-combat-ajustes`) tells the animated effects of each map.
+    fxSource: (listener) => {
+      const heard = (event: Event): void => {
+        const detail = (event as CustomEvent<unknown>).detail as { mapPath?: unknown; effects?: unknown } | null;
+        if (!detail || typeof detail.mapPath !== 'string') return;
+        listener(detail.mapPath, fxEffectsOf(detail.effects));
+      };
+      window.addEventListener('atlas-connect:fx-state', heard);
+      return () => window.removeEventListener('atlas-connect:fx-state', heard);
+    },
     // Atlas's kept measures hold players' templates and spells: a stock Atlas 0.15 offers its store (`stockAtlas.ts`).
     templates: measureHostPart((atlas as { measures?: StockMeasures }).measures ?? null),
     // Players' door requests: a stock Atlas turns doors through its own store (`stockDoors.ts`).

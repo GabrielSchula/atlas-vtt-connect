@@ -14,10 +14,29 @@ import { isSheetEdit, type SheetEdit } from '../../../packages/atlas-host/src/sh
 import { isAssetId } from './assets/assetIds';
 import { isAttackId, isAttackResult, isCardRollRef, type AttackResult, type CardRollRef } from '../../../packages/atlas-host/src/sheets/strikes';
 
-/** A point of a Strike's animation: finite world coordinates. */
-const isFxPoint = (value: unknown): boolean => typeof value === 'object' && value !== null
-  && Number.isFinite((value as { x?: unknown }).x) && Number.isFinite((value as { y?: unknown }).y)
-  && Math.abs((value as { x: number }).x) < 1e9 && Math.abs((value as { y: number }).y) < 1e9;
+/** One of Combat+'s animated effects as a player gets it (fork, `fx-state`): its file and its box on the map. */
+export interface FxEffect {
+  id: string;
+  video: string;
+  cx: number;
+  cy: number;
+  w: number;
+  h: number;
+  rot: number;
+  loop: boolean;
+  age: number;
+  alpha?: number;
+}
+
+const isFxEffect = (value: unknown): value is FxEffect => {
+  if (typeof value !== 'object' || value === null) return false;
+  const e = value as Record<string, unknown>;
+  const num = (n: unknown, max: number): boolean => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= max;
+  return typeof e.id === 'string' && e.id.length > 0 && e.id.length <= 64 && isAssetId(e.video)
+    && num(e.cx, 1e8) && num(e.cy, 1e8) && num(e.w, 1e7) && num(e.h, 1e7) && (e.w as number) > 0 && (e.h as number) > 0
+    && num(e.rot, 1e3) && typeof e.loop === 'boolean' && num(e.age, 1e9) && (e.age as number) >= 0
+    && (e.alpha === undefined || (num(e.alpha, 1) && (e.alpha as number) > 0));
+};
 
 /** A player's own modifier on a roll: absent, or a whole number from −50 to +50 but 0 (`modifierDialog.mts`). */
 const isModifier = (value: unknown): boolean => value === undefined || (typeof value === 'number' && Number.isInteger(value) && value !== 0 && Math.abs(value) <= 50);
@@ -146,11 +165,8 @@ export type ControlMessage =
   | { v: 1; type: 'sheet-damage'; attackId: string; bonus?: number }
   /** GM to one player (fork): how their Strike went. */
   | { v: 1; type: 'attack-result'; result: AttackResult }
-  /**
-   * GM to the players of a scene (fork): a Strike's animation, Combat+'s own file (`video`, one of `fx-files`), played
-   * from one token they see to another as Combat+ lays it: along the line, as tall as the file was made for `feet`.
-   */
-  | { v: 1; type: 'strike-fx'; sceneId: string; from: ScenePoint; to: ScenePoint; video: string; feet: number | null }
+  /** GM to a player (fork, `FxHost`): Combat+'s animated effects on their scene now, as boxes of its map. */
+  | { v: 1; type: 'fx-state'; sceneId: string; effects: FxEffect[] }
   /** GM to each player (fork): the Strike animation files of the session, which they may fetch and keep. */
   | { v: 1; type: 'fx-files'; ids: string[] }
   /** Player to GM: asks to open or close one of the doors of `sceneId` they were sent, by its opening. The GM allows or denies it. */
@@ -284,8 +300,7 @@ const VALIDATORS: Record<ControlMessage['type'], (m: Fields) => boolean> = {
     && isSceneId(m.target) && isModifier(m.bonus) && (m.side === undefined || (ADVANTAGE_SIDES as readonly unknown[]).includes(m.side)),
   'sheet-damage': (m) => isAttackId(m.attackId) && isModifier(m.bonus),
   'attack-result': (m) => isAttackResult(m.result),
-  'strike-fx': (m) => isSceneId(m.sceneId) && isFxPoint(m.from) && isFxPoint(m.to) && isAssetId(m.video)
-    && (m.feet === null || (typeof m.feet === 'number' && Number.isFinite(m.feet) && m.feet > 0 && m.feet < 10_000)),
+  'fx-state': (m) => isSceneId(m.sceneId) && Array.isArray(m.effects) && m.effects.length <= 40 && m.effects.every(isFxEffect),
   'fx-files': (m) => Array.isArray(m.ids) && m.ids.length <= 40 && m.ids.every(isAssetId),
   'map-template': (m) => isSceneId(m.sceneId) && [m.add, m.remove, m.clear].filter((part) => part !== undefined).length === 1
     && (m.add === undefined || (typeof m.add === 'object' && m.add !== null && isTemplateDraft(m.add)))

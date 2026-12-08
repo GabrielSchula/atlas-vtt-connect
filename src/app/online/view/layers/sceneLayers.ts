@@ -24,12 +24,17 @@ function stacked(...layers: PlayerLayer[]): PlayerLayer {
   };
 }
 
-/** `minis`: the 3D minis on tokens (`minis/miniLayer.ts`); without it none is drawn. */
-export function createSceneLayers(options: { minis?: MiniLayer } = {}): Record<SceneLayer, PlayerLayer> {
+/**
+ * `minis`: the 3D minis on tokens (`minis/miniLayer.ts`); without it none is drawn. `fx` (fork): Combat+'s animations,
+ * drawn over the tokens and under the fog and the darkness (`fxLayer.ts`).
+ */
+export function createSceneLayers(options: { minis?: MiniLayer; fx?: PlayerLayer } = {}): Record<SceneLayer, PlayerLayer> {
   return {
     map: stacked(createMapLayer(), createGlowLayer()),
     grid: createGridLayer(),
-    tokens: createTokensLayer(options.minis ? { minis: options.minis } : {}),
+    tokens: options.fx
+      ? stacked(createTokensLayer(options.minis ? { minis: options.minis } : {}), options.fx)
+      : createTokensLayer(options.minis ? { minis: options.minis } : {}),
     texts: createTextsLayer(),
     drawings: createDrawingsLayer(),
     // The doors and Atlas's badges over the fog and the darkness, so players find them; only seen doors are ever sent.

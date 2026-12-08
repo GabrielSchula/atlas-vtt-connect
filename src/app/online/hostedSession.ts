@@ -17,6 +17,7 @@ import { peerServerOptions, type OnlineSettings } from './onlineSettings';
 import { normalizePlayerName } from './protocol';
 import { AssetRegistry } from './scene/AssetRegistry';
 import { StrikeFiles } from './tools/StrikeFiles';
+import { FxHost, type FxListener } from './tools/FxHost';
 import { BoardSender } from './scene/BoardSender';
 import { CutsceneSender } from './scene/CutsceneSender';
 import { BoardSessionHub, type BoardSession } from './tools/BoardSessionHub';
@@ -88,7 +89,7 @@ export interface OptionalParts {
    * Players' own sheets: the tokens they control with their exact numbers and stat blocks, and rolls from them through
    * the dice part. Needs token control; without it no sheet is sent.
    */
-  sheets?: (context: HostedContext & { control: TokenControl; strikeFiles?: StrikeFiles; rollFor?: (player: SessionPlayer, formula: string, extras?: SheetRollExtras) => DiceRollResult | null }) => HostedPart & Partial<SheetRollLabels>;
+  sheets?: (context: HostedContext & { control: TokenControl; rollFor?: (player: SessionPlayer, formula: string, extras?: SheetRollExtras) => DiceRollResult | null }) => HostedPart & Partial<SheetRollLabels>;
   /** Players' lasers and the GM's (B7). Without it no laser is relayed. */
   laser?: (context: HostedContext) => HostedPart;
   /** Players' pings, relayed to their scene and shown in the GM's view where Connect can draw on it. */
@@ -99,6 +100,8 @@ export interface OptionalParts {
   doors?: (context: HostedContext & { control?: TokenControl }) => HostedPart;
   /** The notes of readable pins, sent to a player who opens one. Without it opening a pin shows nothing. */
   notes?: (context: HostedContext) => HostedPart;
+  /** Fork: Combat+'s animated effects per map, as the vault's hook tells them (`FxHost`); returns the stop. */
+  fxSource?: (listener: FxListener) => () => void;
 }
 
 export interface HostEnvironment extends OptionalParts {
@@ -248,6 +251,8 @@ export async function hostSession(env: HostEnvironment, sharing: HostedSharingHo
     },
   };
   const assetServer = new AssetServer({ session, projection: hub, files: registry, cutscene: grants });
+  // Fork: Combat+'s animations (monsters', players', spells') on the players' maps, the same files.
+  const fx = env.fxSource ? new FxHost({ session: scenes, projection: hub, files: strikeFiles, subscribe: (listener) => env.fxSource?.(listener) ?? (() => undefined) }) : null;
   // Started in this order, after the asset server: control lists follow snapshots and cameras, dice and lasers come last.
   const tokenControl = env.tokenControl?.(context) ?? null;
   const dice = env.dice?.(context) ?? null;
@@ -272,7 +277,7 @@ export async function hostSession(env: HostEnvironment, sharing: HostedSharingHo
 
   const notes = env.notes?.(context) ?? null;
   const rollFor = dice?.rollFor ? (player: SessionPlayer, formula: string, extras?: SheetRollExtras): DiceRollResult | null => dice.rollFor?.(player, formula, extras) ?? null : null;
-  const sheets = tokenControl && env.sheets ? env.sheets({ ...context, control: tokenControl.control, strikeFiles, ...(rollFor ? { rollFor } : {}) }) : null;
+  const sheets = tokenControl && env.sheets ? env.sheets({ ...context, control: tokenControl.control, ...(rollFor ? { rollFor } : {}) }) : null;
   // Players' physical sheet rolls are named from the GM's own copy of their sheets.
   dice?.useSheets?.(sheets && typeof sheets.rollLabel === 'function' ? { rollLabel: sheets.rollLabel.bind(sheets) } : null);
   const given = (list: Array<HostedPart | null>): HostedPart[] => list.filter((part): part is HostedPart => part !== null);
@@ -290,6 +295,7 @@ export async function hostSession(env: HostEnvironment, sharing: HostedSharingHo
     stopSharing = null;
     stopErrors();
     assetServer.stop();
+    fx?.stop();
     strikeFiles.stop();
     for (const part of given([doors, arViews, notes, templates, pings, sheets, tokenControl, laser, dice])) part.stop();
     colors.stop();
@@ -314,6 +320,7 @@ export async function hostSession(env: HostEnvironment, sharing: HostedSharingHo
     boardSender.start();
     cutsceneSender.start();
     strikeFiles.start();
+    fx?.start();
     assetServer.start();
     for (const part of given([tokenControl, dice, laser, sheets, pings, templates, notes, arViews, doors])) {
       part.start();

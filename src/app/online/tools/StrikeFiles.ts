@@ -1,6 +1,6 @@
 /**
- * Fork (Era das Cinzas): the animation files of players' Strikes, as Combat+ plays them on the GM's map (JB2A's videos
- * in the vault). A file Combat+ played for a Strike joins the session's list; every admitted player is told the list
+ * Fork (Era das Cinzas): the animation files of Combat+'s effects, as Combat+ plays them on the GM's map (JB2A's videos
+ * in the vault). A file Combat+ played joins the session's list; every admitted player is told the list
  * (`fx-files`), may fetch those files (the asset server asks `assetsFor`) and keeps them while the session lasts, so a
  * Strike with that weapon plays at once on their page next time. They are animations from a public pack, the same
  * for every player: nothing of the GM's scene is in them. A `GmSession` handler.
@@ -55,6 +55,11 @@ export class StrikeFiles implements SessionHandler {
   onAssetsChange(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
+  }
+
+  /** The fingerprint of an animation file already in the list, or null. */
+  idOf(path: string): string | null {
+    return this.ids.get(path) ?? null;
   }
 
   /** The fingerprint of an animation file, once it is hashed (then in the list); null when it cannot be served. */

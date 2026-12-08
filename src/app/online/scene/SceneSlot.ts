@@ -297,6 +297,24 @@ export class SceneSlot {
     if (this.look !== null) this.host.send(playerId, sceneLookMessage(this.sceneId, this.look));
   }
 
+  /**
+   * Fork: whether the players of this scene see a point of the map now: on a lit scene, a cell their tokens' sight
+   * shows (not one only remembered); else what the window shows. While nothing was projected, nothing is seen.
+   */
+  seesNow(x: number, y: number): boolean {
+    const frame = this.kept?.frame;
+    if (!this.kept) return false;
+    if (!frame || frame.open === true) return true;
+    if (frame.closed === true) return false;
+    const light = frame.light;
+    if (light && light.cellSize > 0) {
+      const col = Math.floor(x / light.cellSize);
+      const row = Math.floor(y / light.cellSize);
+      return col >= 0 && row >= 0 && col < light.cols && row < light.rows && light.seen[row * light.cols + col] === 1;
+    }
+    return frame.shows({ x, y, width: 0, height: 0 });
+  }
+
   /** A fresh snapshot of this slot's scene (P2), what its lighting hides now and the coverage; null when it holds none. */
   private prepare(): Prepared | null {
     const snapshot = this.source.snapshot();

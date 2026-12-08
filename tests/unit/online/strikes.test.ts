@@ -92,8 +92,7 @@ function world(ogreAt = { x: 75, y: 25 }, d20 = 12, blocked = false) {
     editPlay: () => Promise.resolve(true),
     setHp,
     armorClass: () => 18,
-    onStrike: () => ({ blocked, animation: Promise.resolve({ file: 'jb2a/Sword_5ft.webm', feet: 5 }) }),
-    strikeFiles: { idFor: () => Promise.resolve(VIDEO) },
+    onStrike: () => ({ blocked }),
     askDamage: (_question, answer) => { asked = answer; return { hide: () => undefined }; },
     rollFor,
   });
@@ -101,21 +100,17 @@ function world(ogreAt = { x: 75, y: 25 }, d20 = 12, blocked = false) {
   control.set('hero', 'p1', true);
   const send = (message: ControlMessage): void => handler?.onMessage?.(ANA, message);
   const results = () => sent.filter(([, m]) => m.type === 'attack-result').map(([, m]) => (m as Extract<ControlMessage, { type: 'attack-result' }>).result);
-  const fx = () => sent.filter(([, m]) => m.type === 'strike-fx').map(([, m]) => m);
-  return { send, results, fx, rolls, setHp, answer: (choice: 'full' | 'half' | 'none') => asked?.(choice) };
+  return { send, results, rolls, setHp, answer: (choice: 'full' | 'half' | 'none') => asked?.(choice) };
 }
 
 const ATTACK = { v: 1, type: 'sheet-attack', tokenId: 'hero', attackId: 'a1', attack: { index: 0, text: '+9' }, damage: { index: 1, text: '1d8+4' }, target: 'ogre' } as const;
 
 describe('Strikes: the GM', () => {
-  it('rolls a Strike in reach against the AC and keeps the damage for the player', async () => {
+  it('rolls a Strike in reach against the AC and keeps the damage for the player', () => {
     const w = world();
     w.send({ ...ATTACK, bonus: -5 });
     expect(w.rolls).toEqual(['1d20+9 -5[Modificador]']);
     expect(w.results()).toEqual([{ attackId: 'a1', tokenId: 'hero', strike: 'Espada longa', target: 'Ogro', degree: 2, distance: 5, damage: { crit: false } }]);
-    // Combat+'s own file, once it is in the vault and fingerprinted, played where the player sees the tokens.
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(w.fx()).toEqual([{ v: 1, type: 'strike-fx', sceneId: 's1', from: { x: 25, y: 25 }, to: { x: 75, y: 25 }, video: VIDEO, feet: 5 }]);
     w.send({ v: 1, type: 'sheet-damage', attackId: 'a1' });
     expect(w.rolls[1]).toBe('1d8+4');
     w.answer('half');
@@ -137,7 +132,6 @@ describe('Strikes: the GM', () => {
     const w = world({ x: 175, y: 25 });
     w.send(ATTACK);
     expect(w.rolls).toEqual([]);
-    expect(w.fx()).toEqual([]);
     expect(w.results()).toEqual([expect.objectContaining({ refused: 'range', distance: 15 })]);
   });
 
@@ -145,7 +139,6 @@ describe('Strikes: the GM', () => {
     const w = world(undefined, 12, true);
     w.send(ATTACK);
     expect(w.rolls).toEqual([]);
-    expect(w.fx()).toEqual([]);
     expect(w.results()).toEqual([expect.objectContaining({ refused: 'blocked' })]);
   });
 
@@ -174,7 +167,34 @@ describe('Strikes: the animation files', () => {
     expect(changed).toHaveBeenCalledTimes(1);
     expect(sent).toEqual([['p1', { v: 1, type: 'fx-files', ids: [VIDEO] }]]);
     expect(decodeControl(encodeControl({ v: 1, type: 'fx-files', ids: [VIDEO] }))).toMatchObject({ kind: 'message' });
-    expect(decodeControl(encodeControl({ v: 1, type: 'strike-fx', sceneId: 's1', from: { x: 0, y: 0 }, to: { x: 5, y: 5 }, video: 'nope', feet: 5 }))).not.toMatchObject({ kind: 'message' });
     files.stop();
+  });
+
+  it('sends each player the effects of their map that they see, as boxes, once per change', async () => {
+    const { FxHost, fxEffectsOf } = await import('../../../src/app/online/tools/FxHost');
+    const sent: Array<[string, ControlMessage]> = [];
+    let listener: ((mapPath: string, effects: ReturnType<typeof fxEffectsOf>) => void) | null = null;
+    const ids = new Map([['jb2a/Slash.webm', VIDEO]]);
+    const host = new FxHost({
+      session: { use: () => () => undefined, send: (playerId: string, message: ControlMessage) => { sent.push([playerId, message]); }, getPlayers: () => [ANA] } as never,
+      projection: {
+        slotOf: () => ({ mapPath: 'm.atlasmap', sceneId: 's1', lastSent: { sceneId: 's1', tokens: { ogre: {} } }, seesNow: (x: number) => x < 500 }) as never,
+        onSlotChange: () => () => undefined,
+      },
+      files: { idOf: (path: string) => ids.get(path) ?? null, idFor: (path: string) => Promise.resolve(ids.get(path) ?? null) },
+      subscribe: (heard) => { listener = heard; return () => undefined; },
+    });
+    host.start();
+    const effects = fxEffectsOf([
+      { id: 'bite', file: 'jb2a/Slash.webm', cx: 100, cy: 50, w: 50, h: 40, rot: 0, loop: false, age: 120 },
+      { id: 'behind-wall', file: 'jb2a/Slash.webm', cx: 900, cy: 50, w: 50, h: 40, rot: 0, loop: false, age: 0 },
+      { id: 'on-hidden', file: 'jb2a/Slash.webm', cx: 100, cy: 50, w: 50, h: 40, rot: 0, loop: true, age: 0, token: 'ghost' },
+      { id: 'bad', file: 'x.webm', cx: Number.NaN, cy: 0, w: 1, h: 1, rot: 0 },
+    ]);
+    listener!('m.atlasmap', effects);
+    listener!('m.atlasmap', effects);
+    expect(sent).toEqual([['p1', { v: 1, type: 'fx-state', sceneId: 's1', effects: [{ id: 'bite', video: VIDEO, cx: 100, cy: 50, w: 50, h: 40, rot: 0, loop: false, age: 120 }] }]]);
+    expect(decodeControl(encodeControl(sent[0]![1]))).toMatchObject({ kind: 'message' });
+    host.stop();
   });
 });

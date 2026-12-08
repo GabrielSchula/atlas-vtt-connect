@@ -18,6 +18,8 @@ export interface SlotView {
   board?: BoardExtras | null;
   mapPath: string;
   name: string;
+  /** Fork: whether its players see a point of the map now (`SceneSlot.seesNow`). */
+  seesNow?: (x: number, y: number) => boolean;
 }
 
 export type SlotChange =
@@ -67,7 +69,7 @@ export interface SceneUse {
 }
 
 export function viewOf(slot: SceneSlot): SlotView {
-  return { tab: { ...slot.tab }, sceneId: slot.sceneId, state: slot.state, lastSent: slot.lastSent, board: slot.board, mapPath: slot.mapPath, name: slot.name };
+  return { tab: { ...slot.tab }, sceneId: slot.sceneId, state: slot.state, lastSent: slot.lastSent, board: slot.board, mapPath: slot.mapPath, name: slot.name, seesNow: (x, y) => slot.seesNow(x, y) };
 }
 
 /** Listeners of slot changes (or of `T`), each guarded: one that throws does not stop the others. */
