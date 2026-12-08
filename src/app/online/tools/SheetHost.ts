@@ -305,8 +305,7 @@ export class SheetHost implements SessionHandler {
       answer.animation
         .then(async (animation) => {
           const id = animation ? await files.idFor(animation.file) : null;
-          const sentTo = animation && id ? this.strikeFx(slot.sceneId, message.tokenId, message.target, id, animation.feet) : 0;
-          console.info(`[Atlas VTT Connect] Strike animation: ${animation ? animation.file : 'none from Combat+'}; ${id ? 'fingerprinted' : 'not fingerprinted'}; sent to ${sentTo} player(s).`);
+          if (animation && id) this.strikeFx(slot.sceneId, message.tokenId, message.target, id, animation.feet);
         })
         .catch((error: unknown) => console.warn("[Atlas VTT Connect] Could not send a Strike's animation:", error));
     }

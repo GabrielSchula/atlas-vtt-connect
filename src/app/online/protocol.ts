@@ -153,8 +153,6 @@ export type ControlMessage =
   | { v: 1; type: 'strike-fx'; sceneId: string; from: ScenePoint; to: ScenePoint; video: string; feet: number | null }
   /** GM to each player (fork): the Strike animation files of the session, which they may fetch and keep. */
   | { v: 1; type: 'fx-files'; ids: string[] }
-  /** Player to GM (fork, diagnostics): a short line of what the page did, written to the GM's log. */
-  | { v: 1; type: 'client-log'; text: string }
   /** Player to GM: asks to open or close one of the doors of `sceneId` they were sent, by its opening. The GM allows or denies it. */
   | { v: 1; type: 'door-request'; sceneId: string; x1: number; y1: number; x2: number; y2: number }
   /** A ping at a world point of `sceneId`. Players send it without `from`; the GM relays it with `from` and the colour. */
@@ -216,7 +214,7 @@ type Vec3 = { x: number; y: number; z: number };
 
 /** What an admitted player may send besides `ping`, `pong` and `bye`; the GM drops every other type from a player. */
 export const PLAYER_MESSAGE_TYPES: ReadonlySet<ControlMessage['type']> = new Set<ControlMessage['type']>([
-  'scene-resync', 'token-move', 'dice-roll', 'dice-result', 'laser', 'sheet-roll', 'sheet-edit', 'sheet-attack', 'sheet-damage', 'client-log', 'map-ping', 'map-template', 'note-request', 'board-request', 'ar-view', 'ar-survey', 'map-spell', 'player-color', 'cutscene-ready', 'door-request',
+  'scene-resync', 'token-move', 'dice-roll', 'dice-result', 'laser', 'sheet-roll', 'sheet-edit', 'sheet-attack', 'sheet-damage', 'map-ping', 'map-template', 'note-request', 'board-request', 'ar-view', 'ar-survey', 'map-spell', 'player-color', 'cutscene-ready', 'door-request',
 ]);
 
 export type Decoded =
@@ -288,7 +286,6 @@ const VALIDATORS: Record<ControlMessage['type'], (m: Fields) => boolean> = {
   'attack-result': (m) => isAttackResult(m.result),
   'strike-fx': (m) => isSceneId(m.sceneId) && isFxPoint(m.from) && isFxPoint(m.to) && isAssetId(m.video)
     && (m.feet === null || (typeof m.feet === 'number' && Number.isFinite(m.feet) && m.feet > 0 && m.feet < 10_000)),
-  'client-log': (m) => typeof m.text === 'string' && m.text.length > 0 && m.text.length <= 300,
   'fx-files': (m) => Array.isArray(m.ids) && m.ids.length <= 40 && m.ids.every(isAssetId),
   'map-template': (m) => isSceneId(m.sceneId) && [m.add, m.remove, m.clear].filter((part) => part !== undefined).length === 1
     && (m.add === undefined || (typeof m.add === 'object' && m.add !== null && isTemplateDraft(m.add)))

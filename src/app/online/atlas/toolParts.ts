@@ -123,7 +123,6 @@ export function sheetHostPart(atlas: Pick<AtlasExtension, 'rules'>, statblocks: 
       const detail: typeof strike & { blocked?: unknown; animation?: unknown } = { ...strike };
       window.dispatchEvent(new CustomEvent('atlas-connect:strike', { detail }));
       const animation = detail.animation instanceof Promise ? detail.animation as Promise<unknown> : null;
-      console.info(`[Atlas VTT Connect] Strike ${strike.name}: the vault's Combat+ hook answered ${detail.blocked === true ? 'blocked' : 'not blocked'}, ${animation ? 'with an animation' : 'with no animation'}.`);
       return {
         blocked: detail.blocked === true,
         ...(animation ? { animation: animation.then(animationOf, () => null) } : {}),

@@ -290,12 +290,6 @@ export class PlayerSession {
     return true;
   }
 
-  /** Diagnostics (fork): a line of what the page did, for the GM's log. */
-  sendClientLog(text: string): void {
-    if (this.finished || this.state.status !== 'admitted' || !this.link) return;
-    this.link.send('control', encodeControl({ v: 1, type: 'client-log', text: text.slice(0, 300) }));
-  }
-
   /** Asks the GM to roll the damage of a Strike that hit (fork); false when it cannot go. */
   sendSheetDamage(attackId: string, bonus?: number): boolean {
     if (this.finished || this.state.status !== 'admitted' || !this.link) return false;
