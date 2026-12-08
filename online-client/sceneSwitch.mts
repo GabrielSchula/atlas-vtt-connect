@@ -29,7 +29,7 @@ import type { PlayerTool } from '../src/app/online/view/tools/PlayerTools';
 import type { MapView, TargetRequest, ToolState } from './mapView.mts';
 
 /** The 2D map's Strike targeting, where the view is the 2D map. */
-const aims = (view: SceneViewport): Pick<MapView, 'pickTarget' | 'cancelTarget' | 'feetBetween'> | null =>
+const aims = (view: SceneViewport): Pick<MapView, 'pickTarget' | 'cancelTarget' | 'feetBetween' | 'targetChoices'> | null =>
   'pickTarget' in view ? view as unknown as MapView : null;
 import type { ArMode } from './ar/arMode.mts';
 import { readArSettings } from './ar/arPrefs.mts';
@@ -498,6 +498,14 @@ export class SceneSwitch implements SceneViewport {
   pickTarget(request: TargetRequest): void { aims(this.view)?.pickTarget(request); }
   cancelTarget(): void { aims(this.view)?.cancelTarget(); }
   feetBetween(from: string, to: string): number | null { return aims(this.view)?.feetBetween(from, to) ?? null; }
+  targetChoices(from: string): { tokenId: string; name: string; distance: number | null }[] {
+    const map = aims(this.view);
+    if (map) return map.targetChoices(from);
+    // The 3D board has no 2D token picker; its visible scene can still offer a target list.
+    if (!this.scene?.tokens[from]) return [];
+    return Object.entries(this.scene.tokens).filter(([id]) => id !== from)
+      .map(([tokenId, token]) => ({ tokenId, name: token.name ?? 'Criatura', distance: null }));
+  }
   nameOf(tokenId: string): string | null { return this.scene?.tokens[tokenId]?.name ?? null; }
   setGmCamera(camera: SceneCamera | null): void { this.gmCamera = camera; this.view.setGmCamera(camera); }
   setControlled(tokenIds: readonly string[]): void {

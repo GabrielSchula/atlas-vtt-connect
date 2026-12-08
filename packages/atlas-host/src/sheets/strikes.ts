@@ -94,6 +94,9 @@ export interface AttackResult {
   /** Set when the GM did not roll: the target is not one they see, it is out of range, or the roll could not be made. */
   refused?: AttackRefusal;
   degree?: Degree;
+  /** The player's public attack total and kept d20; the target's AC stays with the GM. */
+  total?: number;
+  natural?: number;
   /** Feet between the tokens, as the GM measured. */
   distance?: number;
   /** The range penalty taken. */
@@ -116,6 +119,8 @@ export function isAttackResult(value: unknown): value is AttackResult {
   if (!isObject(value) || !isId(value.attackId) || !isText(value.tokenId, 128) || !isText(value.strike, STRIKE_LIMITS.name) || !isText(value.target, STRIKE_LIMITS.name)) return false;
   if (value.refused !== undefined && !['target', 'range', 'roll', 'busy'].includes(value.refused as string)) return false;
   if (value.degree !== undefined && !isInt(value.degree, 0, 3)) return false;
+  if (value.total !== undefined && !(typeof value.total === 'number' && Number.isFinite(value.total) && Math.abs(value.total) <= 1_000_000)) return false;
+  if (value.natural !== undefined && !isInt(value.natural, 1, 20)) return false;
   if (value.distance !== undefined && !(typeof value.distance === 'number' && Number.isFinite(value.distance) && value.distance >= 0)) return false;
   if (value.penalty !== undefined && !isInt(value.penalty, 0, 20)) return false;
   return value.damage === undefined || (isObject(value.damage) && typeof value.damage.crit === 'boolean');

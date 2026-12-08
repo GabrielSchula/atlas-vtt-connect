@@ -263,6 +263,15 @@ export class MapView {
     return this.scene?.tokens[tokenId]?.name ?? null;
   }
 
+  /** Tokens in the player's current scene, nearest first, for the Strike target picker. */
+  targetChoices(from: string): { tokenId: string; name: string; distance: number | null }[] {
+    const tokens = this.scene?.tokens;
+    if (!tokens || !Object.hasOwn(tokens, from)) return [];
+    return Object.keys(tokens).filter((id) => id !== from).map((tokenId) => ({
+      tokenId, name: this.nameOf(tokenId) ?? 'Criatura', distance: this.feetBetween(from, tokenId),
+    })).sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity) || a.name.localeCompare(b.name, 'pt-BR'));
+  }
+
   /** Feet between two tokens of the scene as the GM's rules measure them, where they stand now; null without a grid or a token. */
   feetBetween(from: string, to: string): number | null {
     const scene = this.scene;

@@ -772,6 +772,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .actions-group { display: grid; gap: 2px; }
 .actions-title { margin: 2px 0; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--accent); }
 .actions-row { border-top: 1px solid var(--border); padding: 4px 0; }
+.actions-strike-summary { display: flex; flex-wrap: wrap; gap: 3px 8px; margin: 3px 0 6px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.actions-strike-summary span { padding: 2px 6px; border: 1px solid var(--border); border-radius: 6px; }
 .actions-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
 .actions-name { min-height: 0; padding: 2px 0; background: none; color: var(--text); font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; }
 .actions-name:disabled { opacity: 1; cursor: default; }
@@ -779,6 +781,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .actions-cost { color: var(--muted); font-size: 12px; font-weight: 500; letter-spacing: -0.1em; }
 .actions-rolls { display: flex; flex-wrap: wrap; gap: 4px; }
 .actions-roll { min-height: 30px; padding: 3px 10px; font-size: 13px; border-radius: 6px; }
+.actions-roll.is-attack { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 700; }
 .actions-roll.is-damage, .actions-roll.is-other { background: var(--card); color: var(--text); border: 1px solid var(--accent); }
 .actions-text { margin: 4px 0 2px; color: var(--muted); font-size: 13px; line-height: 1.4; }
 .actions-text[hidden] { display: none; }
@@ -935,6 +938,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .strike-panel[hidden] { display: none; }
 .strike-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.strike-step { margin: 0; color: var(--accent); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 .strike-name { font-size: 15px; font-weight: 700; }
 .strike-target { font-size: 15px; font-weight: 600; }
 .strike-range, .strike-tag { color: var(--muted); font-size: 12px; font-weight: 600; }
@@ -943,6 +947,21 @@ button:disabled { opacity: 0.5; cursor: default; }
 .strike-line strong { color: var(--text); }
 .strike-line.is-ok strong { color: var(--strike-green); }
 .strike-line.is-warning { color: var(--strike-red); }
+.strike-line.is-ok { color: var(--strike-green); }
+.strike-targets { display: grid; gap: 4px; max-height: min(230px, 32vh); overflow-y: auto; padding-right: 2px; }
+.strike-empty { margin: 4px 0; color: var(--muted); font-size: 12px; }
+.strike-choice { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 38px; padding: 6px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); text-align: left; }
+.strike-choice:hover:not(:disabled), .strike-choice.is-hovered { border-color: var(--accent); background: color-mix(in oklch, var(--accent) 12%, var(--card)); }
+.strike-choice:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.strike-choice:disabled { opacity: .58; cursor: not-allowed; }
+.strike-choice-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
+.strike-choice-distance { flex: none; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.strike-choice.is-out .strike-choice-distance { color: var(--strike-red); }
+.strike-roll-result { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.strike-roll-total { display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; }
+.strike-roll-caption { color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; }
+.strike-roll-total strong { color: var(--text); font-size: 28px; line-height: 1; }
+.strike-roll-natural { color: var(--muted); font-size: 12px; }
 .strike-verdict { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -0.01em; }
 .strike-verdict.is-degree-3 { color: var(--strike-green); }
 .strike-verdict.is-degree-2 { color: var(--strike-green); }

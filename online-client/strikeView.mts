@@ -16,7 +16,12 @@ import { askModifier, wantsModifier } from './modifierDialog.mts';
 
 export interface StrikeViewOptions {
   panel: HTMLElement;
-  map: { pickTarget(request: TargetRequest): void; cancelTarget(): void; feetBetween(from: string, to: string): number | null };
+  map: {
+    pickTarget(request: TargetRequest): void;
+    cancelTarget(): void;
+    feetBetween(from: string, to: string): number | null;
+    targetChoices(from: string): { tokenId: string; name: string; distance: number | null }[];
+  };
   /** A token's name as this player's scene shows it. */
   nameOf(tokenId: string): string | null;
   sendAttack(request: { tokenId: string; attackId: string; attack: { index: number; text: string }; damage: { index: number; text: string } | null; target: string; bonus?: number; side?: AdvantageSide }): boolean;
@@ -40,7 +45,7 @@ type Phase =
   | { kind: 'idle' }
   | { kind: 'aiming'; ask: StrikeAsk; range: StrikeRange; hover: string | null; warning: string | null }
   | { kind: 'rolling'; ask: StrikeAsk; attackId: string; target: string }
-  | { kind: 'result'; ask: StrikeAsk; result: AttackResult };
+  | { kind: 'result'; ask: StrikeAsk; result: AttackResult; damageSent?: boolean; warning?: string };
 
 export class StrikeView {
   private phase: Phase = { kind: 'idle' };
@@ -62,6 +67,11 @@ export class StrikeView {
     this.close();
     const range = strikeRange(`${ask.text} ${ask.name}`);
     this.phase = { kind: 'aiming', ask, range, hover: null, warning: null };
+    this.watchTarget(ask);
+    this.render();
+  }
+
+  private watchTarget(ask: StrikeAsk): void {
     this.options.map.pickTarget({
       from: ask.tokenId,
       onHover: (tokenId) => {
@@ -71,7 +81,6 @@ export class StrikeView {
       },
       onPick: (tokenId) => this.pick(tokenId),
     });
-    this.render();
   }
 
   /** How a Strike of this page went (`attack-result`). */
@@ -95,18 +104,11 @@ export class StrikeView {
     if (feet !== null && !rangeCheck(range, feet).ok) {
       this.phase = { ...this.phase, warning: `${this.options.nameOf(tokenId) ?? 'Alvo'} está a ${feet} ft: fora do alcance.` };
       this.render();
-      // The click ended the wait: wait again.
-      this.options.map.pickTarget({
-        from: ask.tokenId,
-        onHover: (hovered) => {
-          if (this.phase.kind !== 'aiming') return;
-          this.phase = { ...this.phase, hover: hovered };
-          this.render();
-        },
-        onPick: (picked) => this.pick(picked),
-      });
+      // A map click ends its wait; the list leaves it active. Both paths keep aiming.
+      this.watchTarget(ask);
       return;
     }
+    this.options.map.cancelTarget();
     const attackId = `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
     const sent = this.options.sendAttack({
       tokenId: ask.tokenId, attackId, attack: ask.attack, damage: ask.damage, target: tokenId,
@@ -114,6 +116,7 @@ export class StrikeView {
     });
     if (!sent) {
       this.phase = { ...this.phase, warning: 'Sem conexão com o mestre.' };
+      this.watchTarget(ask);
       this.render();
       return;
     }
@@ -170,6 +173,7 @@ export class StrikeView {
 
     if (phase.kind === 'aiming') {
       head.append(el('span', 'strike-range', rangeText(phase.range)));
+      parts.push(el('p', 'strike-step', '1. Escolha um alvo visível no mapa ou na lista'));
       const line = el('p', 'strike-line');
       if (phase.warning) {
         line.textContent = phase.warning;
@@ -185,19 +189,33 @@ export class StrikeView {
           line.classList.add('is-warning');
         } else if (check?.ok && check.penalty > 0) line.append(doc.createTextNode(` · −${check.penalty} distância`));
         else if (check?.ok) line.classList.add('is-ok');
-      } else line.textContent = 'Clique no alvo no mapa.';
+      } else line.textContent = 'O alcance será conferido antes da rolagem.';
+      const targets = this.options.map.targetChoices(phase.ask.tokenId);
+      const list = el('div', 'strike-targets');
+      if (targets.length === 0) list.append(el('p', 'strike-empty', 'Nenhum outro token visível nesta cena.'));
+      for (const target of targets) {
+        const check = target.distance === null ? null : rangeCheck(phase.range, target.distance);
+        const choice = button('', `strike-choice${check && !check.ok ? ' is-out' : ''}${phase.hover === target.tokenId ? ' is-hovered' : ''}`, () => this.pick(target.tokenId));
+        choice.disabled = check?.ok === false;
+        choice.append(el('span', 'strike-choice-name', target.name));
+        const detail = target.distance === null ? 'distância indisponível'
+          : `${target.distance} ft${check && !check.ok ? ' · fora do alcance' : check?.penalty ? ` · −${check.penalty}` : ' · no alcance'}`;
+        choice.append(el('span', 'strike-choice-distance', detail));
+        list.append(choice);
+      }
       const actions = el('div', 'strike-actions');
       actions.append(
-        button('Sem alvo', 'strike-button is-quiet', () => {
+        button('Rolar sem alvo', 'strike-button is-quiet', () => {
           const { ask } = phase;
           this.close();
           this.options.rollPlain(ask.tokenId, { kind: 'card', index: ask.attack.index, text: ask.attack.text, ...(ask.side ? { side: ask.side } : {}), ...(ask.bonus ? { bonus: ask.bonus } : {}) });
         }),
         button('Cancelar', 'strike-button is-quiet', () => this.close()),
       );
-      parts.push(line, actions);
+      parts.push(line, list, actions);
     } else if (phase.kind === 'rolling') {
-      parts.push(el('p', 'strike-line', `→ ${phase.target}: rolando…`));
+      parts.push(el('p', 'strike-step', '2. Rolando ataque'));
+      parts.push(el('p', 'strike-line', `→ ${phase.target}: aguardando o mestre…`));
     } else {
       const { result } = phase;
       head.append(el('span', 'strike-target', `→ ${result.target}`));
@@ -206,18 +224,34 @@ export class StrikeView {
         parts.push(el('p', 'strike-line is-warning', text));
       } else {
         const degree = result.degree;
-        const verdict = el('p', `strike-verdict is-degree-${degree ?? 'unknown'}`, degree !== undefined ? DEGREE_NAMES[degree] : 'Rolado: o mestre diz se acertou');
-        parts.push(verdict);
+        const roll = el('div', 'strike-roll-result');
+        if (result.total !== undefined) {
+          const number = el('div', 'strike-roll-total');
+          number.append(el('span', 'strike-roll-caption', 'Ataque'), el('strong', '', String(result.total)));
+          if (result.natural !== undefined) number.append(el('span', 'strike-roll-natural', `d20: ${result.natural}`));
+          roll.append(number);
+        }
+        roll.append(el('p', `strike-verdict is-degree-${degree ?? 'unknown'}`, degree !== undefined ? DEGREE_NAMES[degree] : 'O mestre confirma o acerto'));
+        parts.push(roll);
         const details = [result.distance !== undefined ? `${result.distance} ft` : '', result.penalty ? `−${result.penalty} distância` : ''].filter(Boolean);
         if (details.length > 0) parts.push(el('p', 'strike-details', details.join(' · ')));
       }
       const actions = el('div', 'strike-actions');
       const damage = result.damage;
-      if (damage) {
+      if (phase.warning) parts.push(el('p', 'strike-line is-warning', phase.warning));
+      if (phase.damageSent) parts.push(el('p', 'strike-line is-ok', 'Dano enviado ao mestre. A rolagem aparece no registro de dados.'));
+      if (result.refused === 'range' || result.refused === 'target') actions.append(button('Escolher outro alvo', 'strike-button is-damage', () => this.aim(phase.ask)));
+      if (damage && !phase.damageSent) {
         const roll = button(damage.crit ? 'Rolar dano ×2' : 'Rolar dano', 'strike-button is-damage', (event) => {
           const send = (bonus: number): void => {
-            this.options.sendDamage(result.attackId, bonus || undefined);
-            this.close();
+            if (!this.options.sendDamage(result.attackId, bonus || undefined)) {
+              this.phase = { ...phase, warning: 'Sem conexão com o mestre. Tente novamente.' };
+              this.render();
+              return;
+            }
+            this.phase = { kind: 'result', ask: phase.ask, result, damageSent: true };
+            this.render();
+            this.closeLater(10_000);
           };
           if (wantsModifier(event)) askModifier(doc, `${phase.ask.name}: dano`, false, null, (choice) => send(choice.bonus ?? 0));
           else send(0);
@@ -225,7 +259,7 @@ export class StrikeView {
         roll.setAttribute('aria-label', `${damage.crit ? 'Rolar dano dobrado' : 'Rolar dano'} (Ctrl: modificador)`);
         actions.append(roll);
       }
-      actions.append(button(damage ? 'Descartar' : 'Fechar', 'strike-button is-quiet', () => this.close()));
+      actions.append(button(damage && !phase.damageSent ? 'Descartar' : 'Fechar', 'strike-button is-quiet', () => this.close()));
       parts.push(actions);
     }
     panel.replaceChildren(...parts);
