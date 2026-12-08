@@ -1,0 +1,155 @@
+// online-client/actionsView.mts
+/**
+ * Era das Cinzas (PF2e): the toolbar's Ações button and its menu. The menu lists, for the token picked (a tab per token
+ * with more than one), its Golpes, ações, reações and magias (`actionPanel.mts`), from Atlas's card of its sheet; a
+ * button rolls as the card's own dice link does (click; Shift advantage, Alt disadvantage), asking the GM, whose Atlas
+ * reads the formula from its own copy of the sheet. An entry's name opens its words. The button shows only while a
+ * sheet of the player's has a card.
+ */
+import type { SheetRollRef, TokenSheet } from '../packages/atlas-host/src/sheets/sheets';
+import { toolIconUrl } from '../src/app/online/page/toolIcons';
+import { actionGroups } from './actionPanel.mts';
+import { sanitizeCardHtml } from './cardView.mts';
+import { iconElement } from './icons.mts';
+import { advantageSide, mayHaveAdvantage } from './sheetView.mts';
+
+export interface ActionsViewOptions {
+  button: HTMLButtonElement;
+  menu: HTMLElement;
+  onRoll(tokenId: string, roll: SheetRollRef): boolean;
+}
+
+const LABEL = 'Ações';
+
+export class ActionsView {
+  private entries: readonly TokenSheet[] = [];
+  private picked: string | null = null;
+  private readonly listeners = new AbortController();
+
+  constructor(private readonly options: ActionsViewOptions) {
+    const { button, menu } = options;
+    const { signal } = this.listeners;
+    button.replaceChildren(iconElement(toolIconUrl('swords')));
+    button.setAttribute('aria-label', LABEL);
+    button.dataset.label = LABEL;
+    button.setAttribute('aria-haspopup', 'menu');
+    button.setAttribute('aria-expanded', 'false');
+    button.hidden = true;
+    menu.hidden = true;
+    button.addEventListener('click', () => this.setOpen(menu.hidden), { signal });
+    const doc = button.ownerDocument;
+    doc.addEventListener('pointerdown', (event) => {
+      const target = event.target as Node | null;
+      if (!menu.hidden && target && !menu.contains(target) && !button.contains(target)) this.setOpen(false);
+    }, { capture: true, signal });
+    doc.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !menu.hidden) {
+        event.stopImmediatePropagation();
+        this.setOpen(false);
+        button.focus({ preventScroll: true });
+      }
+    }, { capture: true, signal });
+  }
+
+  /** The player's sheets now (`token-sheets`). */
+  receive(entries: readonly TokenSheet[]): void {
+    this.entries = entries.filter((entry) => entry.card);
+    if (!this.entries.some((entry) => entry.tokenId === this.picked)) this.picked = this.entries[0]?.tokenId ?? null;
+    this.options.button.hidden = this.entries.length === 0;
+    if (this.entries.length === 0) this.setOpen(false);
+    else if (!this.options.menu.hidden) this.render();
+  }
+
+  dispose(): void {
+    this.listeners.abort();
+  }
+
+  private setOpen(open: boolean): void {
+    const { button, menu } = this.options;
+    if (open && this.entries.length === 0) open = false;
+    menu.hidden = !open;
+    button.setAttribute('aria-expanded', String(open));
+    button.classList.toggle('is-active', open);
+    if (open) this.render();
+  }
+
+  private render(): void {
+    const { menu } = this.options;
+    const doc = menu.ownerDocument;
+    const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] => {
+      const element = doc.createElement(tag);
+      if (className) element.className = className;
+      if (text !== undefined) element.textContent = text;
+      return element;
+    };
+    const parts: HTMLElement[] = [];
+    if (this.entries.length > 1) {
+      const tabs = el('div', 'actions-tabs');
+      for (const entry of this.entries) {
+        const tab = el('button', 'actions-tab', entry.name ?? 'Token');
+        tab.type = 'button';
+        tab.setAttribute('aria-pressed', String(entry.tokenId === this.picked));
+        tab.addEventListener('click', () => {
+          this.picked = entry.tokenId;
+          this.render();
+        });
+        tabs.append(tab);
+      }
+      parts.push(tabs);
+    }
+    const entry = this.entries.find((candidate) => candidate.tokenId === this.picked);
+    const card = entry?.card;
+    if (!entry || !card) {
+      menu.replaceChildren(...parts);
+      return;
+    }
+    if (this.entries.length === 1) parts.push(el('div', 'actions-who', entry.name ?? 'Token'));
+    const holder = doc.createElement('div');
+    holder.append(sanitizeCardHtml(card.html, doc));
+    const groups = actionGroups(holder);
+    if (groups.length === 0) parts.push(el('p', 'actions-empty', 'Nenhuma ação na ficha.'));
+    for (const group of groups) {
+      const box = el('section', 'actions-group');
+      box.append(el('h3', 'actions-title', group.title));
+      for (const action of group.entries) {
+        const row = el('div', 'actions-row');
+        const head = el('div', 'actions-head');
+        const name = el('button', 'actions-name');
+        name.type = 'button';
+        name.append(doc.createTextNode(action.name));
+        if (action.cost) name.append(' ', el('span', 'actions-cost', action.cost));
+        const words = action.text ? el('p', 'actions-text', action.text) : null;
+        if (words) {
+          words.hidden = true;
+          name.setAttribute('aria-expanded', 'false');
+          name.addEventListener('click', () => {
+            words.hidden = !words.hidden;
+            name.setAttribute('aria-expanded', String(!words.hidden));
+          });
+        } else name.disabled = true;
+        const rolls = el('div', 'actions-rolls');
+        for (const roll of action.rolls) {
+          const cardRoll = card.rolls[roll.index];
+          if (!cardRoll) continue;
+          const button = el('button', `actions-roll is-${roll.kind}`, roll.label);
+          button.type = 'button';
+          button.setAttribute('aria-label', `${roll.label} — ${cardRoll.label}: ${cardRoll.formula}${mayHaveAdvantage(cardRoll.formula) ? ' (Shift: vantagem, Alt: desvantagem)' : ''}`);
+          const ref: SheetRollRef = { kind: 'card', index: roll.index, text: cardRoll.text };
+          const tokenId = entry.tokenId;
+          const may = mayHaveAdvantage(cardRoll.formula);
+          button.addEventListener('click', (event) => {
+            const side = may ? advantageSide(event.shiftKey, event.altKey) : null;
+            this.options.onRoll(tokenId, side ? { ...ref, side } : ref);
+          });
+          rolls.append(button);
+        }
+        head.append(name, rolls);
+        row.append(head);
+        if (words) row.append(words);
+        box.append(row);
+      }
+      parts.push(box);
+    }
+    menu.replaceChildren(...parts);
+  }
+}

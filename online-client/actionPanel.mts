@@ -1,119 +1,92 @@
 // online-client/actionPanel.mts
 /**
- * Era das Cinzas (PF2e): the "Ações" panel above Atlas's card of a player's sheet. It lists, grouped, the entries of
- * the card that roll something (Golpes, magias, ações, habilidades), each as a row of buttons, so a player finds what
- * their character can do without scrolling the whole stat block. Each button stands for one of the card's own dice
- * links: it is bound exactly as that link is (`bind`), and the GM's Atlas reads the formula again from its own copy
- * of the sheet, so nothing here decides a number. Nothing is drawn for a card with no such entries.
+ * Era das Cinzas (PF2e): what a character can do, read from Atlas's card of their sheet, for the Ações menu of the
+ * toolbar (`actionsView.mts`). Golpes, ações, reações and magias are all listed, each with its PF2e action cost; the
+ * entries' rolls (their Bônus and Dano, a die in their text, the spell attack) become buttons; an entry's words open
+ * under it. Habilidades and talentos come only where they roll something. A button stands for one of the card's own
+ * dice links (its index): the GM's Atlas reads the formula again from its own copy of the sheet, so nothing here
+ * decides a number. Text only: the card's markup is read, never shown.
  */
 
-/** The card's blocks that hold actions, by their field (`data-prop`), in the panel's order. */
-const GROUPS: readonly (readonly [string, string])[] = [
-  ['attacks', 'Golpes'],
-  ['actions', 'Ações'],
-  ['reactions', 'Reações'],
-  ['magic', 'Magias'],
-  ['spellattack', 'Magias'],
-  ['features', 'Habilidades'],
-  ['feats', 'Talentos'],
+/** The card's blocks that hold actions, by their field (`data-prop`), in the menu's order; `all`: list entries that roll nothing too. */
+const GROUPS: readonly { prop: string; title: string; all: boolean }[] = [
+  { prop: 'attacks', title: 'Golpes', all: true },
+  { prop: 'actions', title: 'Ações', all: true },
+  { prop: 'reactions', title: 'Reações', all: true },
+  { prop: 'spellattack', title: 'Magias', all: false },
+  { prop: 'magic', title: 'Magias', all: true },
+  { prop: 'features', title: 'Habilidades', all: false },
+  { prop: 'feats', title: 'Talentos', all: false },
 ];
 
-/** An entry's cost, from the end of its name ("Espada longa · 1 ação"): Pathfinder's action glyphs. */
-function costOf(name: string): { name: string; cost: string } {
+export interface ActionRoll {
+  /** The card's roll index. */
+  index: number;
+  label: string;
+  kind: 'attack' | 'damage' | 'other';
+}
+
+export interface ActionEntry {
+  name: string;
+  /** PF2e's action glyphs: ◆ ◆◆ ◆◆◆, ◆–◆◆◆, ⟲ (reaction), ◇ (free); '' when its name says none. */
+  cost: string;
+  text: string;
+  rolls: ActionRoll[];
+}
+
+export interface ActionGroup {
+  title: string;
+  entries: ActionEntry[];
+}
+
+/** An entry's cost, from the end of its name ("Espada longa · 1 ação"). */
+export function costOf(name: string): { name: string; cost: string } {
   const match = /\s*·\s*(.+)$/.exec(name);
   if (!match) return { name, cost: '' };
   const said = match[1]!.toLowerCase();
   const n = /(\d)\s*(?:a\s*(\d)\s*)?aç/.exec(said);
-  const cost = /reaç/.test(said) ? '⟲' : /livre|free/.test(said) ? '◇' : n ? (n[2] ? `${'◆'.repeat(Number(n[1]))}–${'◆'.repeat(Number(n[2]))}` : '◆'.repeat(Number(n[1]))) : match[1]!;
+  const cost = /reaç/.test(said) ? '⟲' : /livre|free/.test(said) ? '◇'
+    : n ? (n[2] ? `${'◆'.repeat(Number(n[1]))}–${'◆'.repeat(Number(n[2]))}` : '◆'.repeat(Number(n[1]))) : match[1]!;
   return { name: name.slice(0, match.index).trim(), cost };
 }
 
-/** A dice link's label in the panel: what its extra calls it ("Bônus" is the attack), else its own text. */
-function labelOf(link: HTMLElement): { label: string; kind: string } {
+function rollOf(link: Element): ActionRoll | null {
+  const index = Number.parseInt((link as HTMLElement).dataset.connectRoll ?? '', 10);
+  if (!Number.isInteger(index)) return null;
   const extra = link.closest('.atlas-sb-entry-extra')?.querySelector('.atlas-sb-entry-extra-label')?.textContent?.trim() ?? '';
   const text = link.textContent?.trim() ?? '';
-  if (/^b[ôo]nus$/i.test(extra) || /^ataque/i.test(extra)) return { label: `Ataque ${text}`, kind: 'attack' };
-  if (/^dano$/i.test(extra)) return { label: `Dano ${text}`, kind: 'damage' };
-  if (extra) return { label: `${extra} ${text}`, kind: 'other' };
-  return { label: text, kind: /^[+-]?\d+$/.test(text) ? 'attack' : 'other' };
+  if (/^b[ôo]nus$/i.test(extra) || /^ataque/i.test(extra)) return { index, label: `Ataque ${text}`, kind: 'attack' };
+  if (/^dano$/i.test(extra)) return { index, label: `Dano ${text}`, kind: 'damage' };
+  if (extra) return { index, label: `${extra} ${text}`, kind: 'other' };
+  return { index, label: text, kind: /^[+-]?\d+$/.test(text) ? 'attack' : 'other' };
 }
 
-export type PanelBinder = (button: HTMLElement, index: number) => void;
-
-/**
- * The panel for the card drawn in `host` (its shadow root), or null when the card has nothing to roll in those blocks.
- * `bind` wires a button as the card's dice link of that index is wired.
- */
-export function actionPanel(host: HTMLElement, doc: Document, bind: PanelBinder): HTMLElement | null {
-  const root = host.shadowRoot;
-  if (!root) return null;
-  const panel = doc.createElement('details');
-  panel.className = 'sheet-actions';
-  panel.open = true;
-  const summary = doc.createElement('summary');
-  summary.textContent = 'Ações';
-  panel.append(summary);
-  let any = false;
-  const groups = new Map<string, HTMLElement>();
-  const groupFor = (title: string): HTMLElement => {
-    let group = groups.get(title);
-    if (!group) {
-      group = doc.createElement('div');
-      group.className = 'sheet-actions-group';
-      const heading = doc.createElement('div');
-      heading.className = 'sheet-actions-title';
-      heading.textContent = title;
-      group.append(heading);
-      groups.set(title, group);
-    }
-    return group;
-  };
-  for (const [prop, title] of GROUPS) {
-    for (const block of Array.from(root.querySelectorAll<HTMLElement>(`[data-prop="${prop}"]`))) {
-      // A list of entries (Golpes, Ações…), or a single stat (Ataque de magia).
-      const items = Array.from(block.querySelectorAll<HTMLElement>('.atlas-sb-trait'));
-      const rows = items.length > 0 ? items : [block];
-      for (const item of rows) {
-        // A roll the entry offers: its Bônus/Dano, a die in its text ("cura 1d8"), or a stat of its own (Ataque de magia).
+/** The groups of the card whose markup is in `root` (sanitized, its dice links carrying `data-connect-roll`). */
+export function actionGroups(root: ParentNode): ActionGroup[] {
+  const groups = new Map<string, ActionGroup>();
+  for (const { prop, title, all } of GROUPS) {
+    for (const block of Array.from(root.querySelectorAll(`[data-prop="${prop}"]`))) {
+      const items = Array.from(block.querySelectorAll('.atlas-sb-trait'));
+      for (const item of items.length > 0 ? items : [block]) {
+        // A roll the entry offers: its Bônus/Dano, a die in its text ("cura 1d8"), or the stat itself (Ataque de magia).
         // A bare "+2" in a description ("+2 de bônus de circunstância") is a number Atlas made clickable, not an action.
-        const links = Array.from(item.querySelectorAll<HTMLElement>('[data-connect-roll]')).filter((link) => item === block
-          || !!link.closest('.atlas-sb-entry-extra') || /\d*d\d/i.test(link.dataset.formula ?? link.textContent ?? ''));
-        if (links.length === 0) continue;
+        const rolls = Array.from(item.querySelectorAll('[data-connect-roll]'))
+          .filter((link) => item === block || !!link.closest('.atlas-sb-entry-extra')
+            || /\d*d\d/i.test((link as HTMLElement).dataset.formula ?? link.textContent ?? ''))
+          .map(rollOf).filter((roll): roll is ActionRoll => roll !== null);
+        if (!all && rolls.length === 0) continue;
         const rawName = item.querySelector('.atlas-sb-trait-name')?.textContent?.trim()
-          ?? item.querySelector('.atlas-sb-label, .atlas-sb-stat-label, [class*="label"]')?.textContent?.trim()
-          ?? title;
-        const { name, cost } = costOf(rawName);
-        const row = doc.createElement('div');
-        row.className = 'sheet-actions-row';
-        const head = doc.createElement('span');
-        head.className = 'sheet-actions-name';
-        head.textContent = name;
-        if (cost) {
-          const glyph = doc.createElement('span');
-          glyph.className = 'sheet-actions-cost';
-          glyph.textContent = cost;
-          head.append(' ', glyph);
-        }
-        const buttons = doc.createElement('span');
-        buttons.className = 'sheet-actions-buttons';
-        for (const link of links) {
-          const index = Number.parseInt(link.dataset.connectRoll ?? '', 10);
-          if (!Number.isInteger(index)) continue;
-          const { label, kind } = labelOf(link);
-          const button = doc.createElement('button');
-          button.type = 'button';
-          button.className = `sheet-actions-button is-${kind}`;
-          button.textContent = label;
-          bind(button, index);
-          buttons.append(button);
-        }
-        row.append(head, buttons);
-        groupFor(title).append(row);
-        any = true;
+          || item.querySelector('[class*="label"]')?.textContent?.trim() || title;
+        const parsed = costOf(rawName);
+        const name = parsed.name;
+        // A reaction says so by its block: its glyph even where its name carries no cost.
+        const cost = parsed.cost || (prop === 'reactions' ? '⟲' : '');
+        const text = Array.from(item.querySelectorAll('.atlas-sb-markdown')).map((part) => part.textContent?.trim() ?? '').filter(Boolean).join(' ');
+        let group = groups.get(title);
+        if (!group) groups.set(title, (group = { title, entries: [] }));
+        group.entries.push({ name, cost, text, rolls });
       }
     }
   }
-  if (!any) return null;
-  for (const group of groups.values()) panel.append(group);
-  return panel;
+  return [...groups.values()].filter((group) => group.entries.length > 0);
 }

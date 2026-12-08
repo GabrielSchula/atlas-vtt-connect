@@ -27,6 +27,7 @@ import { createCanvasSurface } from '../src/app/online/view/canvasSurface';
 import { DiceDisplayView } from './diceDisplayView.mts';
 import { DiceLogView } from './diceLogView.mts';
 import { SheetView } from './sheetView.mts';
+import { ActionsView } from './actionsView.mts';
 import { DiceTrayView } from './diceTrayView.mts';
 import { fillList } from './fillList.mts';
 import { decodeImage } from './imageDecoder.mts';
@@ -216,6 +217,10 @@ const ownRolls = new OwnRollThrows({
 const sheets = new SheetView({
   panel: element('sheet-panel'), body: element('sheet-body'), tabs: element('sheet-tabs'),
   closeButton: element('sheet-close'), toggleButton: element('sheet-button'),
+  onRoll: (tokenId, roll) => session?.sendSheetRoll(tokenId, roll) ?? false,
+});
+const actions = new ActionsView({
+  button: element<HTMLButtonElement>('actions-button'), menu: element('actions-menu'),
   onRoll: (tokenId, roll) => session?.sendSheetRoll(tokenId, roll) ?? false,
 });
 const diceLog = new DiceLogView({
@@ -484,6 +489,7 @@ if (!target) {
       onSpells: (sceneId, spells, asks) => map.receiveSpells(sceneId, spells, asks),
       onSheets: (entries) => {
         sheets.receive(entries);
+        actions.receive(entries);
         map.setSheets(entries);
       },
       onPinNote: (answer) => map.receiveNote(answer),
