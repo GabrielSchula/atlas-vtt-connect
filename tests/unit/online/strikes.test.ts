@@ -39,7 +39,8 @@ describe('Strikes: rules', () => {
     const attack = encodeControl({ v: 1, type: 'sheet-attack', tokenId: 'hero', attackId: 'a1', attack: { index: 0, text: '+9' }, damage: { index: 1, text: '1d8+4' }, target: 'ogre', bonus: -5 });
     expect(decodeControl(attack)).toMatchObject({ kind: 'message', message: { type: 'sheet-attack', target: 'ogre', bonus: -5 } });
     expect(decodeControl(encodeControl({ v: 1, type: 'sheet-damage', attackId: 'a b' }))).not.toMatchObject({ kind: 'message' });
-    expect(decodeControl(encodeControl({ v: 1, type: 'attack-result', result: { attackId: 'a1', tokenId: 'hero', strike: 'Espada', target: 'Ogro', degree: 2, damage: { crit: false } } }))).toMatchObject({ kind: 'message' });
+    expect(decodeControl(encodeControl({ v: 1, type: 'attack-result', result: { attackId: 'a1', tokenId: 'hero', strike: 'Espada', target: 'Ogro', degree: 2, total: 21, natural: 12, damage: { crit: false } } }))).toMatchObject({ kind: 'message' });
+    expect(decodeControl(encodeControl({ v: 1, type: 'attack-result', result: { attackId: 'a1', tokenId: 'hero', strike: 'Espada', target: 'Ogro', total: Infinity } }))).not.toMatchObject({ kind: 'message' });
   });
 });
 
@@ -107,7 +108,7 @@ describe('Strikes: the GM', () => {
     const w = world();
     w.send({ ...ATTACK, bonus: -5 });
     expect(w.rolls).toEqual(['1d20+9 -5[Modificador]']);
-    expect(w.results()).toEqual([{ attackId: 'a1', tokenId: 'hero', strike: 'Espada longa', target: 'Ogro', degree: 2, distance: 5, damage: { crit: false } }]);
+    expect(w.results()).toEqual([{ attackId: 'a1', tokenId: 'hero', strike: 'Espada longa', target: 'Ogro', total: 21, natural: 12, degree: 2, distance: 5, damage: { crit: false } }]);
     w.send({ v: 1, type: 'sheet-damage', attackId: 'a1' });
     expect(w.rolls[1]).toBe('1d8+4');
     w.answer('half');

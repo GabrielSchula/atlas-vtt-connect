@@ -7,6 +7,7 @@
  * sheet of the player's has a card.
  */
 import type { AdvantageSide, SheetRollRef, TokenSheet } from '../packages/atlas-host/src/sheets/sheets';
+import { rangeText, strikeRange } from '../packages/atlas-host/src/sheets/strikes';
 import { toolIconUrl } from '../src/app/online/page/toolIcons';
 import { actionGroups } from './actionPanel.mts';
 import { sanitizeCardHtml } from './cardView.mts';
@@ -141,19 +142,29 @@ export class ActionsView {
             name.setAttribute('aria-expanded', String(!words.hidden));
           });
         } else name.disabled = true;
+        const attackRoll = group.title === 'Golpes' ? action.rolls.find((roll) => roll.kind === 'attack') : undefined;
+        const damageRoll = group.title === 'Golpes' ? action.rolls.find((roll) => roll.kind === 'damage') : undefined;
+        const attackCard = attackRoll ? card.rolls[attackRoll.index] : undefined;
+        const damageCard = damageRoll ? card.rolls[damageRoll.index] : undefined;
+        const summary = attackCard ? el('div', 'actions-strike-summary') : null;
+        if (attackCard && summary) {
+          summary.append(el('span', '', rangeText(strikeRange(`${action.text} ${action.name}`))));
+          summary.append(el('span', '', `Ataque ${attackCard.formula}`));
+          if (damageCard) summary.append(el('span', '', `Dano ${damageCard.formula}`));
+        }
         const rolls = el('div', 'actions-rolls');
         for (const roll of action.rolls) {
           const cardRoll = card.rolls[roll.index];
           if (!cardRoll) continue;
-          const button = el('button', `actions-roll is-${roll.kind}`, roll.label);
+          const isStrikeAttack = group.title === 'Golpes' && roll.kind === 'attack' && this.options.onStrike !== undefined;
+          const label = isStrikeAttack ? 'Escolher alvo' : group.title === 'Golpes' && roll.kind === 'damage' ? 'Dano avulso' : roll.label;
+          const button = el('button', `actions-roll is-${roll.kind}`, label);
           button.type = 'button';
           button.setAttribute('aria-label', `${roll.label} — ${cardRoll.label}: ${cardRoll.formula}${mayHaveAdvantage(cardRoll.formula) ? ' (Shift: vantagem, Alt: desvantagem)' : ''}; Ctrl: modificador`);
           const ref: SheetRollRef = { kind: 'card', index: roll.index, text: cardRoll.text };
           const tokenId = entry.tokenId;
           const may = mayHaveAdvantage(cardRoll.formula);
           // A Golpe's attack: aimed at a token on the map (fork).
-          const damageRoll = action.rolls.find((each) => each.kind === 'damage');
-          const damageCard = damageRoll ? card.rolls[damageRoll.index] : undefined;
           const strike = group.title === 'Golpes' && roll.kind === 'attack' && this.options.onStrike
             ? (side: AdvantageSide | null, bonus: number): void => this.options.onStrike?.({
               tokenId, name: action.name, text: action.text, attack: { index: roll.index, text: cardRoll.text },
@@ -186,6 +197,7 @@ export class ActionsView {
         }
         head.append(name, rolls);
         row.append(head);
+        if (summary) row.append(summary);
         if (words) row.append(words);
         box.append(row);
       }

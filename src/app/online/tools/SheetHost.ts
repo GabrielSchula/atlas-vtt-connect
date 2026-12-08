@@ -285,7 +285,8 @@ export class SheetHost implements SessionHandler {
     const label = `${strike} → ${targetShown}`.slice(0, SHEET_LIMITS.name);
     const rolled = rollFor(player, formula, { abilityName: label, ...(side ? { advantage: side } : {}), ...this.rollerOf(message.tokenId, player.playerId), ...(ac !== null ? { target: ac } : {}) });
     if (!rolled) return reply({ strike, target: targetShown, refused: 'roll' });
-    const degree: Degree | undefined = ac !== null ? degreeOf(rolled.total, ac, naturalD20(rolled)) : undefined;
+    const natural = naturalD20(rolled);
+    const degree: Degree | undefined = ac !== null ? degreeOf(rolled.total, ac, natural) : undefined;
     const hit = degree === undefined || degree >= 2;
     const damageWritten = message.damage && card ? cardRollFormula(card, message.damage.index, message.damage.text) : null;
     const crit = degree === 3;
@@ -300,7 +301,8 @@ export class SheetHost implements SessionHandler {
     const targetName = tokenName(target) || targetShown;
     this.options.notify?.(`${displayName(token) ?? player.name}: ${strike} → ${targetName}: ${degree !== undefined ? `${DEGREE_NAMES[degree]} (${rolled.total} contra CA ${ac})` : `${rolled.total} (alvo sem CA)`}${check.penalty ? ` · −${check.penalty} distância` : ''}`);
     reply({
-      strike, target: targetShown, ...(degree !== undefined ? { degree } : {}), ...(distance !== null ? { distance } : {}),
+      strike, target: targetShown, total: rolled.total, ...(natural !== null ? { natural } : {}),
+      ...(degree !== undefined ? { degree } : {}), ...(distance !== null ? { distance } : {}),
       ...(check.penalty ? { penalty: check.penalty } : {}), ...(hit && damageWritten ? { damage: { crit } } : {}),
     });
   }
