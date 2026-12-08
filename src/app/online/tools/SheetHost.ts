@@ -57,7 +57,9 @@ export interface SheetHostOptions {
   /** A token's AC as the GM's rules read it now (its note's `ac`, adjusted by its conditions); null where it has none. Without it Strikes roll with no number to beat. */
   armorClass?(token: TokenEntity): number | null;
   /** A player's Strike the GM's Atlas took: Combat+ plays its animation on the GM's map (fork, `pf2e-combat-ajustes`). */
-  onStrike?(strike: { viewId: string; mapPath: string; attackerId: string; targetId: string; name: string; text: string; ranged: boolean }): { blocked?: boolean } | void;
+  onStrike?(strike: { viewId: string; mapPath: string; attackerId: string; targetId: string; name: string; text: string; ranged: boolean }): StrikeAnswer | void;
+  /** The session's Strike animation files players may fetch (`StrikeFiles`): an animation reaches them as its file's fingerprint. */
+  strikeFiles?: { idFor(path: string): Promise<string | null> };
   /** Tells the GM how a player's Strike went. */
   notify?(text: string): void;
   /** Asks the GM whether to apply the damage a player rolled: in full, halved or not at all. */
@@ -66,6 +68,12 @@ export interface SheetHostOptions {
 }
 
 type AttackMessage = Extract<ControlMessage, { type: 'sheet-attack' }>;
+
+/** What the vault's Combat+ hook answers for a Strike: a wall in the way, and the animation it plays (its file, once in the vault). */
+export interface StrikeAnswer {
+  blocked?: boolean;
+  animation?: Promise<{ file: string; feet: number | null } | null>;
+}
 
 /** A Strike that hit, whose damage waits for its player (`sheet-damage`). */
 interface PendingDamage {
@@ -281,18 +289,26 @@ export class SheetHost implements SessionHandler {
     if (!check.ok) return reply({ strike, target: targetShown, refused: 'range', ...(distance !== null ? { distance } : {}) });
 
     // The blow is seen as it is struck: Combat+'s animation on the GM's map (whose PF2e plugin says when a wall is in
-    // the way: no line of effect, no attack), then the page's own on the players' maps.
-    let blocked = false;
+    // the way: no line of effect, no attack), and the same file on the players' maps once it is in the vault.
+    let answer: StrikeAnswer | void = undefined;
     try {
-      blocked = this.options.onStrike?.({
+      answer = this.options.onStrike?.({
         viewId: slot.tab.viewId, mapPath: slot.mapPath, attackerId: message.tokenId, targetId: message.target,
         name: strike, text: textOf(entry?.desc), ranged: range.kind === 'ranged',
-      })?.blocked === true;
+      });
     } catch (error) {
       console.warn("[Atlas VTT Connect] Could not animate a player's Strike:", error);
     }
-    if (blocked) return reply({ strike, target: targetShown, refused: 'blocked', ...(distance !== null ? { distance } : {}) });
-    this.strikeFx(slot.sceneId, message.tokenId, message.target, range.kind === 'ranged' ? 'ranged' : 'melee');
+    if (answer?.blocked === true) return reply({ strike, target: targetShown, refused: 'blocked', ...(distance !== null ? { distance } : {}) });
+    const files = this.options.strikeFiles;
+    if (answer?.animation && files) {
+      answer.animation
+        .then(async (animation) => {
+          const id = animation ? await files.idFor(animation.file) : null;
+          if (animation && id) this.strikeFx(slot.sceneId, message.tokenId, message.target, id, animation.feet);
+        })
+        .catch((error: unknown) => console.warn("[Atlas VTT Connect] Could not send a Strike's animation:", error));
+    }
     const ac = this.armorClassOf(target);
     const side = combinedSide(withoutWrittenSide(attackWritten).written, message.side ?? null);
     let formula = withPart(attackFormula(withoutWrittenSide(attackWritten).formula), -check.penalty, 'Distância');
@@ -351,14 +367,14 @@ export class SheetHost implements SessionHandler {
   }
 
   /** A Strike's animation to every player of the scene who sees both tokens, where they see them. */
-  private strikeFx(sceneId: string, from: string, to: string, kind: 'melee' | 'ranged'): void {
+  private strikeFx(sceneId: string, from: string, to: string, video: string, feet: number | null): void {
     const { projection, session } = this.options;
     for (const playerId of projection.audience(sceneId)) {
       const sent = projection.slotOf(playerId)?.lastSent;
       const a = sent && Object.hasOwn(sent.tokens, from) ? sent.tokens[from] : undefined;
       const b = sent && Object.hasOwn(sent.tokens, to) ? sent.tokens[to] : undefined;
       if (!sent || !a || !b) continue;
-      session.send(playerId, { v: 1, type: 'strike-fx', sceneId: sent.sceneId, from: { x: a.x, y: a.y }, to: { x: b.x, y: b.y }, kind, size: Math.max(1, b.size) * sent.map.cellSize });
+      session.send(playerId, { v: 1, type: 'strike-fx', sceneId: sent.sceneId, from: { x: a.x, y: a.y }, to: { x: b.x, y: b.y }, video, feet });
     }
   }
 

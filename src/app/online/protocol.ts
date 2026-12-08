@@ -11,6 +11,7 @@ import {
 import type { BoardCamera, BoardCutscene, BoardExtras } from './scene/boardTypes';
 import { isBoardCamera, isBoardCutscene, isBoardExtras, isBoardPart, isCutsceneKeyName, isCutsceneRunId, isCutscenePose } from './scene/boardValidation';
 import { isSheetEdit, type SheetEdit } from '../../../packages/atlas-host/src/sheets/playSheet';
+import { isAssetId } from './assets/assetIds';
 import { isAttackId, isAttackResult, isCardRollRef, type AttackResult, type CardRollRef } from '../../../packages/atlas-host/src/sheets/strikes';
 
 /** A point of a Strike's animation: finite world coordinates. */
@@ -145,8 +146,13 @@ export type ControlMessage =
   | { v: 1; type: 'sheet-damage'; attackId: string; bonus?: number }
   /** GM to one player (fork): how their Strike went. */
   | { v: 1; type: 'attack-result'; result: AttackResult }
-  /** GM to the players of a scene (fork): a Strike's animation from one token they see to another. */
-  | { v: 1; type: 'strike-fx'; sceneId: string; from: ScenePoint; to: ScenePoint; kind: 'melee' | 'ranged'; size: number }
+  /**
+   * GM to the players of a scene (fork): a Strike's animation, Combat+'s own file (`video`, one of `fx-files`), played
+   * from one token they see to another as Combat+ lays it: along the line, as tall as the file was made for `feet`.
+   */
+  | { v: 1; type: 'strike-fx'; sceneId: string; from: ScenePoint; to: ScenePoint; video: string; feet: number | null }
+  /** GM to each player (fork): the Strike animation files of the session, which they may fetch and keep. */
+  | { v: 1; type: 'fx-files'; ids: string[] }
   /** Player to GM: asks to open or close one of the doors of `sceneId` they were sent, by its opening. The GM allows or denies it. */
   | { v: 1; type: 'door-request'; sceneId: string; x1: number; y1: number; x2: number; y2: number }
   /** A ping at a world point of `sceneId`. Players send it without `from`; the GM relays it with `from` and the colour. */
@@ -278,8 +284,9 @@ const VALIDATORS: Record<ControlMessage['type'], (m: Fields) => boolean> = {
     && isSceneId(m.target) && isModifier(m.bonus) && (m.side === undefined || (ADVANTAGE_SIDES as readonly unknown[]).includes(m.side)),
   'sheet-damage': (m) => isAttackId(m.attackId) && isModifier(m.bonus),
   'attack-result': (m) => isAttackResult(m.result),
-  'strike-fx': (m) => isSceneId(m.sceneId) && isFxPoint(m.from) && isFxPoint(m.to) && (m.kind === 'melee' || m.kind === 'ranged')
-    && typeof m.size === 'number' && Number.isFinite(m.size) && m.size > 0 && m.size < 100_000,
+  'strike-fx': (m) => isSceneId(m.sceneId) && isFxPoint(m.from) && isFxPoint(m.to) && isAssetId(m.video)
+    && (m.feet === null || (typeof m.feet === 'number' && Number.isFinite(m.feet) && m.feet > 0 && m.feet < 10_000)),
+  'fx-files': (m) => Array.isArray(m.ids) && m.ids.length <= 40 && m.ids.every(isAssetId),
   'map-template': (m) => isSceneId(m.sceneId) && [m.add, m.remove, m.clear].filter((part) => part !== undefined).length === 1
     && (m.add === undefined || (typeof m.add === 'object' && m.add !== null && isTemplateDraft(m.add)))
     && (m.remove === undefined || isTemplateId(m.remove)) && (m.clear === undefined || m.clear === true),

@@ -44,6 +44,7 @@ describe('Strikes: rules', () => {
 });
 
 const ANA: SessionPlayer = { playerId: 'p1', name: 'Ana', status: 'admitted' };
+const VIDEO = 'f'.repeat(43);
 const CARD: SheetCard = {
   html: '<div></div>', css: '',
   rolls: [{ formula: '1d20+9', text: '+9', label: 'Espada longa · 1 ação' }, { formula: '1d8+4', text: '1d8+4', label: 'Espada longa · 1 ação' }],
@@ -91,7 +92,8 @@ function world(ogreAt = { x: 75, y: 25 }, d20 = 12, blocked = false) {
     editPlay: () => Promise.resolve(true),
     setHp,
     armorClass: () => 18,
-    onStrike: () => ({ blocked }),
+    onStrike: () => ({ blocked, animation: Promise.resolve({ file: 'jb2a/Sword_5ft.webm', feet: 5 }) }),
+    strikeFiles: { idFor: () => Promise.resolve(VIDEO) },
     askDamage: (_question, answer) => { asked = answer; return { hide: () => undefined }; },
     rollFor,
   });
@@ -106,12 +108,14 @@ function world(ogreAt = { x: 75, y: 25 }, d20 = 12, blocked = false) {
 const ATTACK = { v: 1, type: 'sheet-attack', tokenId: 'hero', attackId: 'a1', attack: { index: 0, text: '+9' }, damage: { index: 1, text: '1d8+4' }, target: 'ogre' } as const;
 
 describe('Strikes: the GM', () => {
-  it('rolls a Strike in reach against the AC and keeps the damage for the player', () => {
+  it('rolls a Strike in reach against the AC and keeps the damage for the player', async () => {
     const w = world();
     w.send({ ...ATTACK, bonus: -5 });
     expect(w.rolls).toEqual(['1d20+9 -5[Modificador]']);
     expect(w.results()).toEqual([{ attackId: 'a1', tokenId: 'hero', strike: 'Espada longa', target: 'Ogro', degree: 2, distance: 5, damage: { crit: false } }]);
-    expect(w.fx()).toEqual([{ v: 1, type: 'strike-fx', sceneId: 's1', from: { x: 25, y: 25 }, to: { x: 75, y: 25 }, kind: 'melee', size: 50 }]);
+    // Combat+'s own file, once it is in the vault and fingerprinted, played where the player sees the tokens.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(w.fx()).toEqual([{ v: 1, type: 'strike-fx', sceneId: 's1', from: { x: 25, y: 25 }, to: { x: 75, y: 25 }, video: VIDEO, feet: 5 }]);
     w.send({ v: 1, type: 'sheet-damage', attackId: 'a1' });
     expect(w.rolls[1]).toBe('1d8+4');
     w.answer('half');
@@ -150,5 +154,27 @@ describe('Strikes: the GM', () => {
     w.send(ATTACK);
     expect(w.results()[0]).toMatchObject({ degree: 1 });
     expect(w.results()[0]?.damage).toBeUndefined();
+  });
+});
+
+describe('Strikes: the animation files', () => {
+  it('lists a file once it is fingerprinted, tells every player and lets them fetch it', async () => {
+    const { StrikeFiles } = await import('../../../src/app/online/tools/StrikeFiles');
+    const sent: Array<[string, ControlMessage]> = [];
+    let calls = 0;
+    const files = new StrikeFiles({
+      session: { use: () => () => undefined, send: (playerId: string, message: ControlMessage) => { sent.push([playerId, message]); }, getPlayers: () => [ANA] } as never,
+      videoIdFor: () => (++calls < 2 ? null : VIDEO),
+    });
+    files.start();
+    const changed = vi.fn();
+    files.onAssetsChange(changed);
+    await expect(files.idFor('jb2a/Sword_5ft.webm')).resolves.toBe(VIDEO);
+    expect(files.assetsFor('p1')).toEqual(new Set([VIDEO]));
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(sent).toEqual([['p1', { v: 1, type: 'fx-files', ids: [VIDEO] }]]);
+    expect(decodeControl(encodeControl({ v: 1, type: 'fx-files', ids: [VIDEO] }))).toMatchObject({ kind: 'message' });
+    expect(decodeControl(encodeControl({ v: 1, type: 'strike-fx', sceneId: 's1', from: { x: 0, y: 0 }, to: { x: 5, y: 5 }, video: 'nope', feet: 5 }))).not.toMatchObject({ kind: 'message' });
+    files.stop();
   });
 });

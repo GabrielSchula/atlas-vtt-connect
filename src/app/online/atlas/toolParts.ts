@@ -103,7 +103,7 @@ export interface TokenHpSetter {
  * without a stat block source they carry numbers only.
  */
 export function sheetHostPart(atlas: Pick<AtlasExtension, 'rules'>, statblocks: StatblockSource | null, hp: TokenHpSetter | null = null): NonNullable<OptionalParts['sheets']> {
-  return ({ session, projection, control, rollFor }) => new SheetHost({
+  return ({ session, projection, control, rollFor, strikeFiles }) => new SheetHost({
     session, projection, control,
     resources: (mapPath) => atlas.rules.forMap(mapPath).resources,
     readStatblock: (token) => statblocks?.read(token) ?? null,
@@ -118,14 +118,27 @@ export function sheetHostPart(atlas: Pick<AtlasExtension, 'rules'>, statblocks: 
     ...(statblocks?.armorClass ? { armorClass: (token: TokenEntity) => statblocks.armorClass?.(token) ?? null } : {}),
     notify: showAttackNotice,
     // Fork: Combat+ animates the Strike on the GM's map, through the vault's own plugin (`pf2e-combat-ajustes`) that listens for it.
-    // The listener may answer in the event's own detail (`blocked`: a wall stands between them).
+    // The listener answers in the event's own detail: `blocked` (a wall stands between them), `animation` (the file it plays).
     onStrike: (strike) => {
-      const detail: typeof strike & { blocked?: boolean } = { ...strike };
+      const detail: typeof strike & { blocked?: unknown; animation?: unknown } = { ...strike };
       window.dispatchEvent(new CustomEvent('atlas-connect:strike', { detail }));
-      return { blocked: detail.blocked === true };
+      const animation = detail.animation instanceof Promise ? detail.animation as Promise<unknown> : null;
+      return {
+        blocked: detail.blocked === true,
+        ...(animation ? { animation: animation.then(animationOf, () => null) } : {}),
+      };
     },
+    ...(strikeFiles ? { strikeFiles } : {}),
     askDamage: showDamageNotice,
   });
+}
+
+/** The animation the vault's Combat+ hook says it played: a vault file and the length it was made for. */
+function animationOf(value: unknown): { file: string; feet: number | null } | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { file, feet } = value as { file?: unknown; feet?: unknown };
+  if (typeof file !== 'string' || !file) return null;
+  return { file, feet: typeof feet === 'number' && Number.isFinite(feet) && feet > 0 ? feet : null };
 }
 
 /** Shows a ping on a view's map: Connect's stock Atlas stand-in adds it to `lasers` (an Atlas API has none). */

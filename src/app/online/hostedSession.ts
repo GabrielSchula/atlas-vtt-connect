@@ -16,6 +16,7 @@ import { onlineSessionStore } from './onlineSessionStore';
 import { peerServerOptions, type OnlineSettings } from './onlineSettings';
 import { normalizePlayerName } from './protocol';
 import { AssetRegistry } from './scene/AssetRegistry';
+import { StrikeFiles } from './tools/StrikeFiles';
 import { BoardSender } from './scene/BoardSender';
 import { CutsceneSender } from './scene/CutsceneSender';
 import { BoardSessionHub, type BoardSession } from './tools/BoardSessionHub';
@@ -87,7 +88,7 @@ export interface OptionalParts {
    * Players' own sheets: the tokens they control with their exact numbers and stat blocks, and rolls from them through
    * the dice part. Needs token control; without it no sheet is sent.
    */
-  sheets?: (context: HostedContext & { control: TokenControl; rollFor?: (player: SessionPlayer, formula: string, extras?: SheetRollExtras) => DiceRollResult | null }) => HostedPart & Partial<SheetRollLabels>;
+  sheets?: (context: HostedContext & { control: TokenControl; strikeFiles?: StrikeFiles; rollFor?: (player: SessionPlayer, formula: string, extras?: SheetRollExtras) => DiceRollResult | null }) => HostedPart & Partial<SheetRollLabels>;
   /** Players' lasers and the GM's (B7). Without it no laser is relayed. */
   laser?: (context: HostedContext) => HostedPart;
   /** Players' pings, relayed to their scene and shown in the GM's view where Connect can draw on it. */
@@ -237,7 +238,16 @@ export async function hostSession(env: HostEnvironment, sharing: HostedSharingHo
     ...(env.dice && env.diceRules ? { diceRules: env.diceRules } : {}),
   });
   // Serves the images of the scene players have, over each player's assets channel.
-  const assetServer = new AssetServer({ session, projection: hub, files: registry, cutscene: cutsceneSender });
+  // Fork: the files of players' Strike animations (Combat+'s), which every player may fetch, beside a cutscene's.
+  const strikeFiles = new StrikeFiles({ session: scenes, videoIdFor: (path) => registry.videoIdFor(path) });
+  const grants = {
+    assetsFor: (playerId: string): ReadonlySet<string> => new Set([...cutsceneSender.assetsFor(playerId), ...strikeFiles.assetsFor(playerId)]),
+    onAssetsChange: (listener: () => void): (() => void) => {
+      const stops = [cutsceneSender.onAssetsChange(listener), strikeFiles.onAssetsChange(listener)];
+      return () => stops.forEach((stopIt) => stopIt());
+    },
+  };
+  const assetServer = new AssetServer({ session, projection: hub, files: registry, cutscene: grants });
   // Started in this order, after the asset server: control lists follow snapshots and cameras, dice and lasers come last.
   const tokenControl = env.tokenControl?.(context) ?? null;
   const dice = env.dice?.(context) ?? null;
@@ -262,7 +272,7 @@ export async function hostSession(env: HostEnvironment, sharing: HostedSharingHo
 
   const notes = env.notes?.(context) ?? null;
   const rollFor = dice?.rollFor ? (player: SessionPlayer, formula: string, extras?: SheetRollExtras): DiceRollResult | null => dice.rollFor?.(player, formula, extras) ?? null : null;
-  const sheets = tokenControl && env.sheets ? env.sheets({ ...context, control: tokenControl.control, ...(rollFor ? { rollFor } : {}) }) : null;
+  const sheets = tokenControl && env.sheets ? env.sheets({ ...context, control: tokenControl.control, strikeFiles, ...(rollFor ? { rollFor } : {}) }) : null;
   // Players' physical sheet rolls are named from the GM's own copy of their sheets.
   dice?.useSheets?.(sheets && typeof sheets.rollLabel === 'function' ? { rollLabel: sheets.rollLabel.bind(sheets) } : null);
   const given = (list: Array<HostedPart | null>): HostedPart[] => list.filter((part): part is HostedPart => part !== null);
@@ -280,6 +290,7 @@ export async function hostSession(env: HostEnvironment, sharing: HostedSharingHo
     stopSharing = null;
     stopErrors();
     assetServer.stop();
+    strikeFiles.stop();
     for (const part of given([doors, arViews, notes, templates, pings, sheets, tokenControl, laser, dice])) part.stop();
     colors.stop();
     cutsceneSender.stop();
@@ -302,6 +313,7 @@ export async function hostSession(env: HostEnvironment, sharing: HostedSharingHo
     cameraSender.start();
     boardSender.start();
     cutsceneSender.start();
+    strikeFiles.start();
     assetServer.start();
     for (const part of given([tokenControl, dice, laser, sheets, pings, templates, notes, arViews, doors])) {
       part.start();

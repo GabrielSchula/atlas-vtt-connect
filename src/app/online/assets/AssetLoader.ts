@@ -123,6 +123,14 @@ export class AssetLoader implements PlayerAssetHandler {
     this.want();
   }
 
+  /** Fork: the session's Strike animation files (`fx-files`), wanted beside the scene's while the session lasts. */
+  private extra: readonly string[] = [];
+
+  setExtra(ids: readonly string[]): void {
+    this.extra = ids;
+    this.want();
+  }
+
   /** The files of Tabletop's 3D board of the scene (its materials' maps, door props and props); null for none. */
   setBoard(board: BoardExtras | null): void {
     this.board = board;
@@ -137,11 +145,11 @@ export class AssetLoader implements PlayerAssetHandler {
     const own = new Set([...sceneAssetIds(this.scene, shown), ...boardAssetIds(this.board)]);
     // A cutscene is drawn by the board, which draws minis and the board's files.
     const revealed = this.cutscene.flatMap((each) => [...sceneAssetIds(each.scene, { ...shown, minis: true }), ...boardAssetIds(each.extras)]);
-    const ids = [...new Set([...own, ...revealed])];
+    const ids = [...new Set([...own, ...revealed, ...this.extra])];
     // What only a cutscene shows lives in memory for the run: it is never written to the device's image store.
     this.transient = new Set(revealed.filter((id) => !own.has(id)));
     // Files no view draws in 2D: only the board reads them, by URL.
-    const flat = new Set([...sceneAssetIds(this.scene, shown), ...this.cutscene.flatMap((each) => sceneAssetIds(each.scene, { ...shown, minis: true }))]);
+    const flat = new Set([...sceneAssetIds(this.scene, shown), ...this.cutscene.flatMap((each) => sceneAssetIds(each.scene, { ...shown, minis: true })), ...this.extra]);
     this.boardOnly = new Set(ids.filter((id) => !flat.has(id)));
     // One the board alone had (not decoded) and a 2D view now draws too is read again, decoded this time.
     for (const [id, wanted] of [...this.wanted]) {

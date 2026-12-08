@@ -91,6 +91,8 @@ export interface PlayerSessionOptions {
   onAttackResult?(result: AttackResult): void;
   /** A Strike's animation on a scene (fork, `strike-fx`). */
   onStrikeFx?(sceneId: string, fx: StrikeFx): void;
+  /** The session's Strike animation files, to fetch and keep (fork, `fx-files`). */
+  onFxFiles?(ids: readonly string[]): void;
   /** Someone else's ping, for the scene `sceneId`. */
   onPing?(ping: PlayerPing): void;
   /**
@@ -451,7 +453,10 @@ export class PlayerSession {
         this.options.onAttackResult?.(message.result);
         break;
       case 'strike-fx':
-        this.options.onStrikeFx?.(message.sceneId, { from: message.from, to: message.to, kind: message.kind, size: message.size });
+        this.options.onStrikeFx?.(message.sceneId, { from: message.from, to: message.to, video: message.video, feet: message.feet });
+        break;
+      case 'fx-files':
+        this.options.onFxFiles?.(message.ids);
         break;
       case 'token-sheets':
         this.options.onSheets?.(message.entries);
