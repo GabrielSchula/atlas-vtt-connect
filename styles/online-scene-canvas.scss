@@ -623,3 +623,16 @@
 
 // Through a token's eyes Tabletop's spell toolbar takes the toolbar's place (CanvasScene's showEyes).
 .atlas-connect-scene .toolbar[hidden] { display: none; }
+
+// Era das Cinzas: the roll's modifier dialog (online-client/modifierDialog.mts), on the body of the Obsidian window.
+.modifier-dialog-backdrop { position: fixed; inset: 0; z-index: var(--layer-modal); display: grid; place-items: center; background: rgba(0, 0, 0, 0.35); }
+.modifier-dialog { width: min(340px, calc(100vw - 24px)); display: grid; gap: 10px; padding: 14px; border-radius: var(--radius-l); background: var(--background-primary); color: var(--text-normal); border: 1px solid var(--background-modifier-border); box-shadow: var(--shadow-l); }
+.modifier-dialog-title { margin: 0; font-size: var(--font-ui-medium); }
+.modifier-dialog-value { display: grid; grid-template-columns: auto 1fr auto; gap: 6px; align-items: center; }
+.modifier-dialog-input { min-width: 0; height: 40px; text-align: center; font-size: 20px; font-weight: 700; }
+.modifier-dialog-step { width: 40px; }
+.modifier-dialog-quick, .modifier-dialog-sides { display: flex; flex-wrap: wrap; gap: 4px; }
+.modifier-dialog-side { flex: 1; }
+.modifier-dialog-side[aria-pressed="true"] { background: var(--interactive-accent); color: var(--text-on-accent); }
+.modifier-dialog-hint { margin: 0; color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.modifier-dialog-foot { display: flex; justify-content: flex-end; gap: 8px; }

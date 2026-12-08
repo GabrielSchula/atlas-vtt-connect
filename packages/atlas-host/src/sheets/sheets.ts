@@ -123,7 +123,11 @@ export type SheetRollRef = (
   | { kind: 'skill'; index: number }
   | { kind: 'text'; section: number; item: number; index: number; text?: string }
   | { kind: 'card'; index: number; text: string }
-) & { side?: AdvantageSide };
+) & {
+  side?: AdvantageSide;
+  /** Era das Cinzas: a modifier the player adds to the roll (Ctrl-click), from −50 to +50; the GM adds it to its own formula. */
+  bonus?: number;
+};
 
 type Rec = Record<string, unknown>;
 const isObject = (value: unknown): value is Rec => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -452,6 +456,7 @@ const isFiniteNumber = (value: unknown): value is number => typeof value === 'nu
 export function isSheetRollRef(value: unknown): value is SheetRollRef {
   if (!isObject(value)) return false;
   if (value.side !== undefined && !(ADVANTAGE_SIDES as readonly unknown[]).includes(value.side)) return false;
+  if (value.bonus !== undefined && (!isInt(value.bonus, -50, 50) || value.bonus === 0)) return false;
   switch (value.kind) {
     case 'check': return isInt(value.index, 0, 5);
     case 'save':

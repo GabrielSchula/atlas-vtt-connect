@@ -10,6 +10,7 @@ import { ABILITY_NAMES, modifierOf, rollableName, textParts, type AdvantageSide,
 import { toolIconUrl, type ToolIconName } from '../src/app/online/page/toolIcons';
 import { iconElement } from './icons.mts';
 import { renderCard } from './cardView.mts';
+import { askModifier, wantsModifier } from './modifierDialog.mts';
 
 export interface SheetViewOptions {
   panel: HTMLElement;
@@ -125,7 +126,17 @@ export class SheetView {
     const send = (side: AdvantageSide | null): void => {
       this.options.onRoll(tokenId, side && advantage ? { ...roll, side } : roll);
     };
-    button.addEventListener('click', (event) => send(advantageSide(event.shiftKey, event.altKey)));
+    button.addEventListener('click', (event) => {
+      // Ctrl-click (Cmd on a Mac): the modifier dialog first, as Tabletop QoL's on the GM's Obsidian.
+      if (wantsModifier(event)) {
+        event.preventDefault();
+        askModifier(button.ownerDocument, title, advantage, advantageSide(event.shiftKey, event.altKey), ({ bonus, side }) => {
+          this.options.onRoll(tokenId, { ...roll, ...(side && advantage ? { side } : {}), ...(bonus ? { bonus } : {}) });
+        });
+        return;
+      }
+      send(advantageSide(event.shiftKey, event.altKey));
+    });
     // Enter and Space roll with the side their modifiers ask for, which a button's own click would drop.
     button.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter' && event.key !== ' ') return;

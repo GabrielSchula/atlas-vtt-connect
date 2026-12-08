@@ -156,7 +156,11 @@ export class SheetHost implements SessionHandler {
     // A side written into the text (`+5 adv`, Atlas 0.18) and the one the player asked for with Shift or Alt: opposite sides cancel.
     // The word goes with the roll as its side, not in the formula, so an Atlas before 0.18 (which does not read it) rolls it too.
     const side = combinedSide(found.written, message.roll.side ?? null);
-    this.options.rollFor(player, found.formula, { abilityName: found.label, ...(side ? { advantage: side } : {}) });
+    // A modifier the player asked for (Ctrl-click on their page): added to the GM's own formula, named in the roll.
+    const bonus = message.roll.bonus;
+    const formula = bonus ? `${found.formula} ${bonus < 0 ? '-' : '+'}${Math.abs(bonus)}[Modificador]` : found.formula;
+    const label = bonus ? `${found.label} (${bonus < 0 ? '−' : '+'}${Math.abs(bonus)})`.slice(0, SHEET_LIMITS.name) : found.label;
+    this.options.rollFor(player, formula, { abilityName: label, ...(side ? { advantage: side } : {}) });
   }
 
   /** The ability a roll of `player`'s sheet is named after, from the GM's own copy of it; null when they have no such roll. */

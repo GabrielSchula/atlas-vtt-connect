@@ -11,6 +11,7 @@ import { toolIconUrl } from '../src/app/online/page/toolIcons';
 import { actionGroups } from './actionPanel.mts';
 import { sanitizeCardHtml } from './cardView.mts';
 import { iconElement } from './icons.mts';
+import { askModifier, wantsModifier } from './modifierDialog.mts';
 import { advantageSide, mayHaveAdvantage } from './sheetView.mts';
 
 export interface ActionsViewOptions {
@@ -133,12 +134,21 @@ export class ActionsView {
           if (!cardRoll) continue;
           const button = el('button', `actions-roll is-${roll.kind}`, roll.label);
           button.type = 'button';
-          button.setAttribute('aria-label', `${roll.label} — ${cardRoll.label}: ${cardRoll.formula}${mayHaveAdvantage(cardRoll.formula) ? ' (Shift: vantagem, Alt: desvantagem)' : ''}`);
+          button.setAttribute('aria-label', `${roll.label} — ${cardRoll.label}: ${cardRoll.formula}${mayHaveAdvantage(cardRoll.formula) ? ' (Shift: vantagem, Alt: desvantagem)' : ''}; Ctrl: modificador`);
           const ref: SheetRollRef = { kind: 'card', index: roll.index, text: cardRoll.text };
           const tokenId = entry.tokenId;
           const may = mayHaveAdvantage(cardRoll.formula);
           button.addEventListener('click', (event) => {
             const side = may ? advantageSide(event.shiftKey, event.altKey) : null;
+            // Ctrl-click (Cmd on a Mac): the modifier dialog first (a multiple attack penalty, a circumstance bonus…).
+            if (wantsModifier(event)) {
+              event.preventDefault();
+              this.setOpen(false);
+              askModifier(doc, `${action.name}: ${roll.label}`, may, side, (choice) => {
+                this.options.onRoll(tokenId, { ...ref, ...(choice.side ? { side: choice.side } : {}), ...(choice.bonus ? { bonus: choice.bonus } : {}) });
+              });
+              return;
+            }
             this.options.onRoll(tokenId, side ? { ...ref, side } : ref);
           });
           rolls.append(button);

@@ -782,3 +782,17 @@ button:disabled { opacity: 0.5; cursor: default; }
 .actions-roll.is-damage, .actions-roll.is-other { background: var(--card); color: var(--text); border: 1px solid var(--accent); }
 .actions-text { margin: 4px 0 2px; color: var(--muted); font-size: 13px; line-height: 1.4; }
 .actions-text[hidden] { display: none; }
+
+/* Era das Cinzas: the roll's modifier (modifierDialog.mts), asked on a Ctrl-click. */
+.modifier-dialog-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(0, 0, 0, 0.35); }
+.modifier-dialog { width: min(340px, calc(100vw - 24px)); display: grid; gap: 10px; padding: 14px; border-radius: var(--panel-radius); background: var(--card); color: var(--text); border: var(--panel-border) solid var(--border); box-shadow: var(--shadow); }
+.modifier-dialog-title { margin: 0; font-size: 15px; }
+.modifier-dialog-value { display: grid; grid-template-columns: auto 1fr auto; gap: 6px; align-items: center; }
+.modifier-dialog-input { min-width: 0; height: 40px; text-align: center; font-size: 20px; font-weight: 700; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
+.modifier-dialog-step { width: 40px; padding: 0; font-size: 20px; }
+.modifier-dialog-quick, .modifier-dialog-sides { display: flex; flex-wrap: wrap; gap: 4px; }
+.modifier-dialog-chip { min-height: 30px; padding: 3px 10px; font-size: 13px; }
+.modifier-dialog-side { flex: 1; min-height: 32px; padding: 4px 8px; font-size: 13px; }
+.modifier-dialog-side[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+.modifier-dialog-hint { margin: 0; color: var(--muted); font-size: 12px; }
+.modifier-dialog-foot { display: flex; justify-content: flex-end; gap: 8px; }
