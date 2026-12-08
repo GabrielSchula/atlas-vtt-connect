@@ -463,6 +463,40 @@ export interface PlayerScene {
   ranges?: PlayerRanges | null;
   /** Where the GM's walls cut the kept areas players are sent, by area id, for a page without walls; null for none, absent from an older GM or without a Tabletop that tells them. `sceneCuts.ts`. */
   cuts?: PlayerCuts | null;
+  /** How the lit scene's light falls where players see it, or null where none does; absent from an older GM and on an unlit scene. */
+  glow?: PlayerGlow | null;
+  /** The doors players see, sorted by where they stand; absent from an older GM and on a scene without walls. */
+  doors?: PlayerDoor[];
+}
+
+/**
+ * A door players see: the opening it closes, from (x1, y1) to (x2, y2), and whether it stands open. Only where players
+ * see its middle; a closed secret door is never one (it is wall like any other), and nothing else of the walls is sent.
+ */
+export interface PlayerDoor {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  open: boolean;
+  /** A secret door, sent only while open: drawn, but with no badge and not to be asked for, as on Atlas's player window. */
+  secret?: true;
+}
+
+/**
+ * The light of a lit scene as players see it: a picture stretched over the map from its top-left corner, drawn over
+ * the map and under the tokens. Black where the scene is dark to their sight, tinted by the colour of the lights
+ * where it is lit; worked out by the GM only over the cells players see now, so it shows nothing of the rest.
+ */
+export interface PlayerGlow {
+  /** A PNG as a data URL (`data:image/png;base64,…`). */
+  image: string;
+  /**
+   * The darkness players get drawn in place of the darkness fog's cell-stepped outline (`darkPixels`): a PNG data URL,
+   * black with a soft alpha, stretched over the map, its edge along the walls of the tokens' sight. Absent from an
+   * older GM, or where it would not fit; the darkness fog stays sent either way.
+   */
+  dark?: string;
 }
 
 export const PLAYER_MEASURE_SHAPES = ['ruler', 'circle', 'cone', 'square', 'line'] as const;
@@ -520,7 +554,7 @@ export type PlayerSceneBody = Omit<PlayerScene, 'fog' | 'drawings'>;
 export const SCENE_RECORD_KEYS = ['tokens', 'fog', 'texts', 'drawings', 'measures'] as const;
 export type SceneRecordKey = typeof SCENE_RECORD_KEYS[number];
 /** Fields replaced as a whole when they differ. */
-export const SCENE_FIELD_KEYS = ['map', 'grid', 'widgets', 'initiative', 'measurement', 'pins', 'handout', 'ranges', 'cuts'] as const;
+export const SCENE_FIELD_KEYS = ['map', 'grid', 'widgets', 'initiative', 'measurement', 'pins', 'handout', 'ranges', 'cuts', 'glow', 'doors'] as const;
 export type SceneFieldKey = typeof SCENE_FIELD_KEYS[number];
 
 export interface ScenePatchBody {

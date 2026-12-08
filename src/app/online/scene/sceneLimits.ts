@@ -51,6 +51,15 @@ export const SCENE_LIMITS = {
   /** Atlas 0.15's `MAX_MOVEMENT_STEPS` and `MAX_STEP_NAME`. */
   movementSteps: 4,
   stepName: 24,
+  /**
+   * The light picture's data URL (`PlayerGlow.image`), in characters: a small part of a message, which the rest of a
+   * snapshot shares, so a scene with its light still fits one.
+   */
+  glowImage: 64 * 1024,
+  /** The darkness mask's data URL (`PlayerGlow.dark`), in characters: with the light picture, still well within a message. */
+  darkImage: 96 * 1024,
+  /** Doors players get of one scene. */
+  doors: 1_000,
 } as const;
 
 type Range = readonly [min: number, max: number];

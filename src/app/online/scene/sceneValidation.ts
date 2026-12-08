@@ -351,6 +351,19 @@ function isPlayerHandout(value: unknown): boolean {
   return isFields(value) && (value.asset === null || isText(value.asset, SCENE_LIMITS.idLength)) && isText(value.title, SCENE_LIMITS.pinTitle);
 }
 
+const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
+
+function isPlayerGlow(value: unknown): boolean {
+  return isFields(value) && typeof value.image === 'string' && value.image.length <= SCENE_LIMITS.glowImage && PNG_DATA_URL.test(value.image)
+    && (value.dark === undefined || (typeof value.dark === 'string' && value.dark.length <= SCENE_LIMITS.darkImage && PNG_DATA_URL.test(value.dark)));
+}
+
+function isPlayerDoors(value: unknown): boolean {
+  return Array.isArray(value) && value.length <= SCENE_LIMITS.doors && value.every((door) => isFields(door)
+    && isCoordinate(door.x1) && isCoordinate(door.y1) && isCoordinate(door.x2) && isCoordinate(door.y2) && typeof door.open === 'boolean'
+    && (door.secret === undefined || door.secret === true));
+}
+
 const FIELD_CHECKS: Record<SceneFieldKey, Check> = {
   map: isPlayerMap,
   grid: nullable(isPlayerGrid),
@@ -363,6 +376,8 @@ const FIELD_CHECKS: Record<SceneFieldKey, Check> = {
   ranges: () => true,
   // The same: `readCuts` leaves a malformed area out.
   cuts: () => true,
+  glow: nullable(isPlayerGlow),
+  doors: isPlayerDoors,
 };
 /** A measure's `tabletop` field: one `readExtra` reads, of a bounded size, its rules and words well formed. */
 function isMeasureExtra(value: unknown): boolean {
@@ -397,7 +412,7 @@ const RECORD_CHECKS: Record<SceneRecordKey, Check> = {
 export function isPlayerSceneBody(value: unknown): boolean {
   return isFields(value) && isSceneId(value.sceneId)
     // An older GM sends no measurement; the mirror fills it in.
-    && SCENE_FIELD_KEYS.every((key) => (Object.hasOwn(value, key) ? FIELD_CHECKS[key](value[key]) : key === 'measurement' || key === 'pins' || key === 'handout' || key === 'ranges' || key === 'cuts'))
+    && SCENE_FIELD_KEYS.every((key) => (Object.hasOwn(value, key) ? FIELD_CHECKS[key](value[key]) : key === 'measurement' || key === 'pins' || key === 'handout' || key === 'ranges' || key === 'cuts' || key === 'glow' || key === 'doors'))
     && isRecordOf(value.tokens, isPlayerToken) && isRecordOf(value.texts, isPlayerText)
     // Absent from a body made before measures were sent: the mirror then has none.
     && optional((measures: unknown) => isRecordOf(measures, isPlayerMeasure))(value.measures);

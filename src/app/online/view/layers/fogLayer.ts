@@ -10,6 +10,10 @@ import type { PlayerFogOp, PlayerScene } from '../../scene/sceneTypes';
 import { intersects, type WorldRect } from '../camera';
 import type { LayerSurface, SurfaceImage, ViewSurface } from '../ViewSurface';
 import type { LayerFrame, PlayerLayer } from './layerTypes';
+import { DARKNESS_FOG_ID } from '../../scene/darknessFog';
+import { decodeImage, type GlowDecoder } from './glowLayer';
+import { softDarkness, type SoftDarkness } from './softDarkness';
+
 
 /** The fog image's long side, in pixels, at most. */
 export const FOG_CACHE_MAX_SIDE = 4096;
@@ -33,6 +37,8 @@ interface FogCache {
   mapWidth: number;
   mapHeight: number;
   wear: Wear | null;
+  /** Painted without the darkness fog, which the GM's finer darkness stands in for. */
+  masked: boolean;
   area: WorldRect | null;
   layer: LayerSurface | null;
 }
@@ -66,15 +72,36 @@ export class FogLayer implements PlayerLayer {
   private cache: FogCache | null = null;
   /** How many times the fog image was painted; tests read it. */
   rebuilds = 0;
+  /** The GM's finer darkness (`PlayerGlow.dark`) shown, and the one decoding: the last stays up until the next is ready. */
+  private dark: { url: string; image: HTMLImageElement | ImageBitmap } | null = null;
+  private darkLoading: string | null = null;
+
+  constructor(private readonly decode: GlowDecoder = decodeImage) {}
+
+  /** While the darkness is decoding the view keeps drawing, so it shows as soon as it is ready. */
+  animating(): boolean {
+    return this.darkLoading !== null;
+  }
 
   draw(surface: ViewSurface, frame: LayerFrame): void {
     const { fog, map } = frame.scene;
+    this.follow(frame.scene.glow?.dark ?? null);
+    // A decoded darkness stands in for the darkness fog's cell-stepped outline; until one is, the outline is drawn soft.
+    const masked = this.dark !== null && map.width > 0 && map.height > 0;
     const cache = this.cache;
     const wear = wearOf(frame);
-    if (!cache || cache.fog !== fog || cache.mapWidth !== map.width || cache.mapHeight !== map.height || !sameWear(cache.wear, wear)) this.rebuild(surface, frame.scene, wear);
+    if (!cache || cache.fog !== fog || cache.mapWidth !== map.width || cache.mapHeight !== map.height || !sameWear(cache.wear, wear) || cache.masked !== masked) this.rebuild(surface, frame.scene, wear, masked);
     const area = this.cache?.area ?? null;
     const layer = this.cache?.layer ?? null;
     if (area && layer && intersects(area, frame.visible)) surface.drawLayer(layer, area.x, area.y, area.width, area.height);
+    if (masked && this.dark) {
+      const { image } = this.dark;
+      const width = 'naturalWidth' in image ? image.naturalWidth : image.width;
+      const height = 'naturalHeight' in image ? image.naturalHeight : image.height;
+      // The mask's long side spans the map's: a pixel is the same world size each way.
+      const pixel = Math.max(map.width, map.height) / Math.max(width, height, 1);
+      surface.image(image, 0, 0, width * pixel, height * pixel, null);
+    }
   }
 
   dispose(): void {
@@ -82,15 +109,39 @@ export class FogLayer implements PlayerLayer {
     this.cache = null;
   }
 
-  private rebuild(surface: ViewSurface, scene: PlayerScene, wear: Wear | null): void {
-    this.dispose();
-    const shapes = fogShapes(scene.fog);
-    const area = shapes.length > 0 ? fogArea(scene, shapes) : null;
-    const layer = area ? this.paint(surface, shapes, area, wear) : null;
-    this.cache = { fog: scene.fog, mapWidth: scene.map.width, mapHeight: scene.map.height, wear, area, layer };
+  /** Decodes the GM's darkness when it changes; none drops it. */
+  private follow(url: string | null): void {
+    if (!url) {
+      this.dark = null;
+      this.darkLoading = null;
+      return;
+    }
+    if (this.dark?.url === url || this.darkLoading === url) return;
+    this.darkLoading = url;
+    this.decode(url).then((image) => {
+      if (this.darkLoading !== url) return;
+      this.dark = { url, image };
+      this.darkLoading = null;
+    }, (error: unknown) => {
+      if (this.darkLoading !== url) return;
+      this.darkLoading = null;
+      console.warn("[Atlas VTT Connect] Could not show the scene's darkness:", error);
+    });
   }
 
-  private paint(surface: ViewSurface, shapes: readonly FogShape[], area: WorldRect, wear: Wear | null): LayerSurface | null {
+  private rebuild(surface: ViewSurface, scene: PlayerScene, wear: Wear | null, masked: boolean): void {
+    this.dispose();
+    // A lit scene's darkness is drawn soft, last as its order says, where the map has a size; else as any other fog.
+    // Where the GM's finer darkness is shown it takes the place of the darkness fog altogether.
+    const darkness = Object.hasOwn(scene.fog, DARKNESS_FOG_ID) ? scene.fog[DARKNESS_FOG_ID] : undefined;
+    const soft = !masked && darkness?.type === 'lasso' && !darkness.erase ? softDarkness(darkness.points, scene.map) : null;
+    const shapes = fogShapes(soft || masked ? withoutDarkness(scene.fog) : scene.fog);
+    const area = shapes.length > 0 || soft ? fogArea(scene, shapes) : null;
+    const layer = area ? this.paint(surface, shapes, area, wear, soft) : null;
+    this.cache = { fog: scene.fog, mapWidth: scene.map.width, mapHeight: scene.map.height, wear, masked, area, layer };
+  }
+
+  private paint(surface: ViewSurface, shapes: readonly FogShape[], area: WorldRect, wear: Wear | null, soft: SoftDarkness | null): LayerSurface | null {
     const scale = Math.min(1, FOG_CACHE_MAX_SIDE / Math.max(area.width, area.height));
     const width = Math.max(1, Math.round(area.width * scale));
     const height = Math.max(1, Math.round(area.height * scale));
@@ -102,6 +153,7 @@ export class FogLayer implements PlayerLayer {
     for (const shape of shapes) paintShape(layer, shape);
     // The picture takes the place of the fog's colour wherever the fog is, laid from the map's corner as Atlas lays it.
     if (wear) layer.imageWithin(wear.image, { x: 0, y: 0, width: wear.width, height: wear.height }, wear.fit === 'tile', area);
+    if (soft) layer.raster(soft.image, 0, 0, soft.width, soft.height);
     return layer;
   }
 }
@@ -120,6 +172,15 @@ function wearOf(frame: LayerFrame): Wear | null {
 }
 
 const sameWear = (a: Wear | null, b: Wear | null): boolean => (a === null || b === null ? a === b : a.image === b.image && a.picture === b.picture && a.fit === b.fit && a.width === b.width && a.height === b.height);
+
+/** The fog without the lit scene's darkness, by its own properties. */
+function withoutDarkness(fog: Readonly<Record<string, PlayerFogOp>>): Record<string, PlayerFogOp> {
+  const rest: Record<string, PlayerFogOp> = {};
+  for (const [id, op] of Object.entries(fog)) {
+    if (id !== DARKNESS_FOG_ID) Object.defineProperty(rest, id, { value: op, enumerable: true, writable: true, configurable: true });
+  }
+  return rest;
+}
 
 function paintShape(surface: ViewSurface, shape: FogShape): void {
   const base = { erase: shape.erase, round: true };

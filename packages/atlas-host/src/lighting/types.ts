@@ -2,6 +2,8 @@
  * What the player visibility reader hands out, as Atlas's extension API names it (`@atlas-vtt/api-types`, which
  * Tabletop does not have): the same shapes, so Connect passes them on as its API's.
  */
+import type { AmbientLight, LightReach, Sight } from './visionRules';
+
 export type Disposer = () => void;
 
 /** How the player window shows a token: seen, outlined only (sensed), or not at all. */
@@ -25,6 +27,8 @@ export type PlayerVisibility =
      * own levels below work it out. A level not listed shows nothing.
      */
     readonly below?: BelowVisibility;
+    /** What lights the map, for a light overlay over what players see; absent where it cannot be read. Not Atlas's API. */
+    readonly light?: PlayerLight;
   };
 
 /** What players are shown of the levels below a view, through its openings. */
@@ -33,6 +37,19 @@ export interface BelowVisibility {
   readonly levels: Readonly<Record<string, { readonly cellSize: number; readonly cols: number; readonly rows: number; readonly shown: Uint8Array }>>;
   /** By token id: how the tokens of those levels are perceived (not listed: unseen). Fog, roofs and hidden tokens are in it. */
   readonly tokens: Readonly<Record<string, Perception>>;
+}
+
+/**
+ * The light over the cells of `darkness`: which of them a token's sight shows now (1), not only the explored memory,
+ * and the scene's ambient light and light reaches, walls already cut out. Read on the GM's side only: a caller sends
+ * players what it works out of these, only over the cells they see.
+ */
+export interface PlayerLight {
+  readonly seen: Uint8Array;
+  readonly ambient: AmbientLight;
+  readonly reaches: readonly LightReach[];
+  /** The sight the cells were worked out from, walls already cut out: where its edges run, seen ground ends. */
+  readonly sight: Sight;
 }
 
 export interface PlayerVisibilityOptions {

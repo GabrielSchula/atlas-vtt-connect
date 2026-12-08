@@ -18,15 +18,16 @@ import { mapMatrix, type MapAlignment } from './mapPlacement';
 import { projectLiquids } from './projectLiquids';
 import { projectMeasures } from './projectMeasures';
 import { closedFrame, type LightingFrame } from './lightingFrame';
+import { lightOverlay } from './lightOverlay';
 import { DEFAULT_GRID_SIZE, tokenBounds } from './objectBounds';
 import type { PlayerViewRules } from './playerViewRules';
-import { projectInitiative, projectWidgets, withCombatantSides } from './projectPanels';
+import { nameplateShown, projectInitiative, projectWidgets, withCombatantSides } from './projectPanels';
 import { projectDrawings, projectFog, projectRecord, projectTexts, type ProjectionMemo } from './projectRecords';
 import { isDowned, projectBars, projectWheels } from './projectResources';
 import { COLLECTION_SHOWS, type TokenResourceShows } from './resourceVisibility';
 import {
   PLAYER_DIAGONAL_RULES, PLAYER_GRID_LINES, PLAYER_GRID_TYPES, PLAYER_HEX_NUMBERS, PLAYER_MEASUREMENT_MODES, PLAYER_UNIT_TYPES,
-  type MapSize, type PlayerCondition, type PlayerSnapGrid, type PlayerGrid, type PlayerMap, type PlayerMeasurement, type PlayerPin, type PlayerScene, type PlayerToken,
+  type MapSize, type PlayerCondition, type PlayerDoor, type ScenePoint, type PlayerSnapGrid, type PlayerGrid, type PlayerMap, type PlayerMeasurement, type PlayerPin, type PlayerScene, type PlayerToken,
 } from './sceneTypes';
 import { MAX_TOKEN_VIDEOS, SCENE_LIMITS, SCENE_RANGES } from './sceneLimits';
 import { fogLookOf } from './fogLook';
@@ -38,7 +39,7 @@ import { WIDGET_ICON_PATHS } from '../../types/widgetIcons';
 /** The part of a `SceneSnapshot` the projection reads; `mapPath` is the GM's own path and is never sent. */
 export type ProjectionInput = Pick<SceneSnapshot, 'background' | 'grid' | 'objects' | 'widgets' | 'initiative' | 'initiativeTrackerOpen' | 'mapPath' | 'lighting'> & {
   /** The map's token settings where the host reads them (a stock Atlas): instance badges and the ring's size. */
-  tokenSettings?: Partial<Pick<TokenSettings, 'showInstanceBadges' | 'tokenRingSize'>>;
+  tokenSettings?: Partial<Pick<TokenSettings, 'showInstanceBadges' | 'tokenRingSize' | 'showNameplates'>>;
   /** Atlas's fog look where the host reads it (a stock Atlas): the picture the fog wears (`fogLookOf`). */
   fogLook?: unknown;
   /** Atlas's scene weather where the host reads it (a stock Atlas 0.22): drawn over the map by the 2D page (`weatherOf`). */
@@ -147,7 +148,8 @@ export function projectForPlayers(state: ProjectionInput, context: ProjectionCon
   // one kept beside the map (Atlas 0.9's `offMap`), which is no part of the map.
   // The distinct videos of the tokens sent: a scene sends at most `MAX_TOKEN_VIDEOS` (Atlas plays no more at once).
   const videos = new Set<string>();
-  const seen = projectRecord(onMapTokens(objects?.tokens), (token, id) => (lighting && !lighting.seen(id) ? null : projectToken(token, id, context, cellSize, videos)));
+  const mapNameplates = state.tokenSettings?.showNameplates === true;
+  const seen = projectRecord(onMapTokens(objects?.tokens), (token, id) => (lighting && !lighting.seen(id) ? null : projectToken(token, id, context, cellSize, videos, mapNameplates)));
   const initiative = projectInitiative(state, listedTokenIds(seen, objects?.tokens, closed), context.rules, context.resources ?? NO_RESOURCES, initiativeRules, context.resourceShows ?? COLLECTION_SHOWS, context.assets);
   const tokens = withTokenLooks(withCombatantSides(seen, initiative, objects?.tokens), state);
   const fog = projectFog(objects?.fog, memo);
@@ -172,7 +174,11 @@ export function projectForPlayers(state: ProjectionInput, context: ProjectionCon
     ...(context.ranges !== undefined ? { ranges: curtained || closed ? null : rangesFor(context.ranges, (id) => Object.hasOwn(tokens, id)) } : {}),
     // Only for an area these players are sent, and one that walls stop.
     ...(context.cuts !== undefined ? { cuts: curtained || closed ? null : cutsFor(context.cuts, measures) } : {}),
+    // Only while players see a door; the diff sends [] once they see none (`diffScenes`).
+    ...withDoors(closed ? [] : projectDoors(objects, visible, cellSize)),
     ...(context.handout !== undefined ? { handout: context.handout && !curtained ? { asset: context.assets.idFor(context.handout.path), title: context.handout.title } : null } : {}),
+    // Only while lighting hides something, by Atlas's answer; the diff sends null once it stops (`diffScenes`).
+    ...(lighting ? { glow: !closed && lighting.light ? lightOverlay(lighting.light, objects, context.mapSize, cellSize) : null } : {}),
   };
 }
 
@@ -213,6 +219,55 @@ function listedTokenIds(sent: Readonly<Record<string, unknown>>, tokens: Readonl
   if (closed || !tokens) return ids;
   for (const [id, token] of Object.entries(tokens)) if (isOffMap(token) && !token.isHidden) ids.add(id);
   return ids;
+}
+
+/** How far from a door's middle, in grid cells, it is looked at from each side. */
+const DOOR_SIDE_CELLS = [0.25, 0.5] as const;
+
+/**
+ * Whether players see a door: its middle, or a point just off it on either side. A closed door stops sight, so the
+ * darkness cell on its line is half dark and never counts as seen; from the side a token stands on, the door shows.
+ */
+function doorSeen(p1: ScenePoint, p2: ScenePoint, visible: Shows, cellSize: number): boolean {
+  const middle = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+  const length = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+  const normal = { x: -(p2.y - p1.y) / length, y: (p2.x - p1.x) / length };
+  const at = (offset: number) => ({ x: middle.x + normal.x * offset, y: middle.y + normal.y * offset, width: 0, height: 0 });
+  return visible.shows(at(0)) || DOOR_SIDE_CELLS.some((cells) => visible.shows(at(cells * cellSize)) || visible.shows(at(-cells * cellSize)));
+}
+
+const withDoors = (doors: PlayerDoor[]): { doors?: PlayerDoor[] } => (doors.length > 0 ? { doors } : {});
+
+const coordinate = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const endOf = (value: unknown): ScenePoint | null => {
+  if (typeof value !== 'object' || value === null) return null;
+  const { x, y } = value as { x?: unknown; y?: unknown };
+  return coordinate(x) && coordinate(y) ? { x, y } : null;
+};
+
+/**
+ * The doors players see, as Tabletop's board gets them (`projectBoard`): a door, or a secret door while it is open (a
+ * closed one is plain wall), where players see its middle from either side (`doorSeen`). Only its opening and whether it is open; sorted by place so
+ * the list compares equal while nothing moves.
+ */
+function projectDoors(objects: unknown, visible: Shows, cellSize: number): PlayerDoor[] {
+  const record = (objects as { walls?: unknown } | undefined)?.walls;
+  const walls = Array.isArray(record) ? record : typeof record === 'object' && record !== null ? Object.values(record) : [];
+  const doors: PlayerDoor[] = [];
+  for (const raw of walls as unknown[]) {
+    if (typeof raw !== 'object' || raw === null) continue;
+    const wall = raw as { type?: unknown; closed?: unknown; p1?: unknown; p2?: unknown };
+    const open = wall.closed === false;
+    if (wall.type !== 'door' && !(wall.type === 'secret-door' && open)) continue;
+    const p1 = endOf(wall.p1);
+    const p2 = endOf(wall.p2);
+    if (!p1 || !p2 || (p1.x === p2.x && p1.y === p2.y)) continue;
+    if (!doorSeen(p1, p2, visible, cellSize)) continue;
+    const at = (value: number): number => finiteOr(value, 0, SCENE_RANGES.coordinate);
+    doors.push({ x1: at(p1.x), y1: at(p1.y), x2: at(p2.x), y2: at(p2.y), open, ...(wall.type === 'secret-door' ? { secret: true as const } : {}) });
+  }
+  doors.sort((a, b) => a.x1 - b.x1 || a.y1 - b.y1 || a.x2 - b.x2 || a.y2 - b.y2 || Number(a.open) - Number(b.open));
+  return doors.slice(0, SCENE_LIMITS.doors);
 }
 
 function hasPins(objects: unknown): boolean {
@@ -396,7 +451,7 @@ function tokenVideo(path: unknown, assets: ProjectionContext['assets'], videos: 
   return { video: id };
 }
 
-function projectToken(token: TokenEntity, id: string, context: ProjectionContext, cellSize: number, videos: Set<string>): PlayerToken | null {
+function projectToken(token: TokenEntity, id: string, context: ProjectionContext, cellSize: number, videos: Set<string>, mapNameplates: boolean): PlayerToken | null {
   // The cell players draw a token's size with: the wire's grid size and map cell size, both clamped to this range.
   const wireCell = positiveOr(cellSize, DEFAULT_GRID_SIZE, SCENE_RANGES.cellSize);
   // Any truthy value hides, as in the local window (`playerSafeFrame`, `PlayerInitiativePanel`).
@@ -426,7 +481,8 @@ function projectToken(token: TokenEntity, id: string, context: ProjectionContext
     ...tokenVideo(token.imagePath, context.assets, videos),
     ring: token.showRing === false ? null : textOr(token.ringColor, DEFAULT_RING),
     conditions: character ? projectConditions(token, context.conditions ?? []) : [],
-    name: character && rules.showTokenNameplates ? displayName(character) : null,
+    // Only a nameplate players see (`nameplateShown`): the map's or the token's own Show nameplate.
+    name: character && nameplateShown(character, mapNameplates, rules) ? displayName(character) : null,
     // Atlas 0.5 replaced HP and stress with the collection's resources; the old fields stay null for older players.
     hp: null,
     stress: null,

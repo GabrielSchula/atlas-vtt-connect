@@ -80,7 +80,22 @@ function rollGroups(rows: readonly SideRow[]): ReadonlyMap<string, number> {
 }
 
 type WidgetState = Pick<SceneSnapshot, 'widgets'>;
-type InitiativeState = Pick<SceneSnapshot, 'initiative' | 'initiativeTrackerOpen'>;
+type InitiativeState = Pick<SceneSnapshot, 'initiative' | 'initiativeTrackerOpen'> & {
+  /** The map's token settings: whether it shows every token's nameplate (`nameplateShown`). */
+  tokenSettings?: { showNameplates?: boolean | undefined };
+};
+
+/** What Atlas's player window calls a combatant whose nameplate players do not see (`token.unknownCreature`). */
+export const UNKNOWN_CREATURE = 'Unknown Creature';
+
+/**
+ * Whether players see a token's nameplate, as Atlas's player window decides it (`qle`): the GM shows players
+ * nameplates, and the map shows every token's (`tokenSettings.showNameplates`) or this token shows its own
+ * (Edit Token's Show nameplate). Shared by the tokens and the initiative list, so neither gives away a hidden name.
+ */
+export function nameplateShown(token: unknown, mapShowsNameplates: boolean, rules: Pick<PlayerViewRules, 'showTokenNameplates'>): boolean {
+  return rules.showTokenNameplates && (mapShowsNameplates || (token as { showNameplate?: unknown } | undefined)?.showNameplate === true);
+}
 
 export function projectWidgets(state: WidgetState, rules: PlayerViewRules): PlayerWidget[] {
   const settings = state.widgets.settings;
@@ -189,6 +204,7 @@ export function projectInitiative(
   const sides = rows ? legacySides(rows, state, initiativeRules) : null;
   const sideIds = rows?.map((row) => row.id) ?? [];
   const tokens = state.objects?.tokens ?? {};
+  const mapNameplates = state.tokenSettings?.showNameplates === true;
   const listedUnder = new Set<string>();
   const entries = (Array.isArray(initiative.entries) ? initiative.entries : [])
     .filter((entry) => typeof entry === 'object' && entry !== null && isSceneId(entry.id) && playersSee(entry, visibleTokenIds))
@@ -208,7 +224,12 @@ export function projectInitiative(
         // A combatant without a token sends an empty id, which an older page (its validator requires text) reads as a card with no token; it never matches one.
         tokenId: tokenId ?? '',
         initiative: 0,
-        name: tokenless ? tokenless.name : rules.showTokenNameplates ? textOrNull(entry.name) : null,
+        // As Atlas's players' list names it: hidden names read as an unknown creature, and none at all without nameplates.
+        name: tokenless
+          ? tokenless.name
+          : rules.showTokenNameplates
+            ? (nameplateShown(tokenId !== undefined && Object.hasOwn(tokens, tokenId) ? tokens[tokenId] : undefined, mapNameplates, rules) ? textOrNull(entry.name) : UNKNOWN_CREATURE)
+            : null,
         // Entries keep no HP since Atlas 0.5: the bar is the token's `hp` resource, as the player window draws it.
         hp: null,
         hpShare: tokenId === undefined ? null : hpShareOf(tokens, tokenId, definitions, resourceShows),

@@ -148,6 +148,8 @@ export class PlayerSceneMirror {
       ...(body.handout !== undefined ? { handout: body.handout } : {}),
       ...(body.ranges !== undefined ? { ranges: readRanges(body.ranges) } : {}),
       ...(body.cuts !== undefined ? { cuts: readCuts(body.cuts) } : {}),
+      ...(body.glow !== undefined ? { glow: body.glow } : {}),
+      ...(body.doors ? { doors: body.doors } : {}),
       fog: keepFogIdentity(this.current?.fog, toRecord(pending.fog)), drawings: toRecord(pending.drawings),
     });
   }

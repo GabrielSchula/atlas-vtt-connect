@@ -1,6 +1,7 @@
 import { darknessOf, NO_DARKNESS, type Darkness } from './darknessFog';
 import type { WorldBounds } from './FogCoverage';
 import type { MapSize } from './sceneTypes';
+import type { AmbientLight, LightReach, Sight } from '../../../../packages/atlas-host/src/lighting/visionRules';
 
 /**
  * The raster the darkness of a lit scene is read from: one flag per square cell, dark where
@@ -23,6 +24,23 @@ export interface BelowAnswer {
   tokens: Readonly<Record<string, 'seen' | 'sensed'>>;
 }
 
+/**
+ * What lights the map where players see it (`PlayerLight` of the visibility answer), on the raster's grid: the cells a
+ * token's sight shows now (1) and those the window shows at all (1, sight or explored memory). Stays on the GM's side;
+ * `lightOverlay` works the players' picture out of it.
+ */
+export interface FrameLight {
+  readonly cols: number;
+  readonly rows: number;
+  readonly cellSize: number;
+  readonly seen: Uint8Array;
+  readonly shown: Uint8Array;
+  readonly ambient: AmbientLight;
+  readonly reaches: readonly LightReach[];
+  /** The tokens' sight, walls cut out; absent from a host that hands out none, and the cells' edges stand. */
+  readonly sight?: Sight;
+}
+
 /** What a lit scene adds to the projection: which tokens players see, and the darkness over the map. */
 export interface LightingFrame {
   /** Whether players see the token, by the player window's own rule; a token they only sense is not seen. */
@@ -37,6 +55,8 @@ export interface LightingFrame {
   shows(bounds: WorldBounds): boolean;
   /** Set when the view's lighting could not be read: nothing but the dark map is sent (`closedFrame`). */
   closed?: boolean;
+  /** The light over what players see, where Atlas hands it out; the same object while it does not change. */
+  light?: FrameLight;
   /**
    * Atlas's answer for the levels below the shown one, where it gave one; absent from the closed and open frames, and from an Atlas that
    * does not answer for them: nothing is then shown below.
