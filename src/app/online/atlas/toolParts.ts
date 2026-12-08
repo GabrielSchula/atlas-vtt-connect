@@ -1,5 +1,5 @@
 /** Players' tokens, dice and lasers as hosted parts, over Atlas's `tokens`, `dice` and `lasers` (each exists only on an Atlas that has the capability). */
-import type { AtlasExtension, Character, DiceApi, LasersApi, ResourceDefinition, SettingsApi, TokensApi, ViewId } from '@atlas-vtt/api-types';
+import type { AtlasExtension, Character, DiceApi, LasersApi, ResourceDefinition, SettingsApi, TokenEntity, TokensApi, ViewId } from '@atlas-vtt/api-types';
 import type { OptionalParts } from '../hostedSession';
 import { TokenControlHost } from '../control/TokenControlHost';
 import { DiceHost, foldedRequest, SHEET_AWARE_DICE } from '../tools/DiceHost';
@@ -10,6 +10,7 @@ import { SheetHost } from '../tools/SheetHost';
 import { PingRelay } from '../tools/PingRelay';
 import { MeasureHost } from '../tools/MeasureHost';
 import { DoorRequests, type DoorToggle } from '../tools/DoorRequests';
+import { showAttackNotice, showDamageNotice } from '../ui/attackNotices';
 import { showDoorRequestNotice } from '../ui/doorRequestNotice';
 import type { StockMeasures } from '../../../connect/stockMeasures';
 import type { SheetCard } from '../../../../packages/atlas-host/src/sheets/sheetCards';
@@ -88,6 +89,8 @@ export interface StatblockSource {
   frontmatter?(token: Character): Record<string, unknown> | null;
   /** Changes that note's frontmatter; `change` returns false to leave it. False when it could not be written. */
   editFrontmatter?(token: Character, change: (frontmatter: Record<string, unknown>) => boolean): Promise<boolean>;
+  /** A token's AC by the GM's rules (fork): its note's `ac`, adjusted by its conditions where the PF2e conditions plugin is on. */
+  armorClass?(token: TokenEntity): number | null;
 }
 
 /** Sets a token's current hit points in a view: a stock Atlas's scene store (`stockTokenHp.ts`). */
@@ -112,6 +115,9 @@ export function sheetHostPart(atlas: Pick<AtlasExtension, 'rules'>, statblocks: 
       editPlay: (token: Character, change: (frontmatter: Record<string, unknown>) => boolean) => statblocks.editFrontmatter?.(token, change) ?? Promise.resolve(false),
     } : {}),
     ...(hp ? { setHp: (viewId: string, tokenId: string, current: number) => hp.set(viewId, tokenId, current) } : {}),
+    ...(statblocks?.armorClass ? { armorClass: (token: TokenEntity) => statblocks.armorClass?.(token) ?? null } : {}),
+    notify: showAttackNotice,
+    askDamage: showDamageNotice,
   });
 }
 

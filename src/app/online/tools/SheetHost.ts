@@ -10,7 +10,7 @@
  * rolled through the dice host as the player's roll, so a player rolls only what their sheet offers. A roll of a sheet
  * the player threw on Tabletop's board is named the same way (`rollLabel`).
  */
-import type { Character, ResourceDefinition, SceneSnapshot, TokenEntity } from '@atlas-vtt/api-types';
+import type { Character, DiceRollResult, ResourceDefinition, SceneSnapshot, TokenEntity } from '@atlas-vtt/api-types';
 import type { TokenControl } from '../control/TokenControl';
 import type { SessionHandler, SessionPlayer } from '../GmSession';
 import type { ControlMessage } from '../protocol';
@@ -25,6 +25,9 @@ import { combinedSide, writtenSide } from '../../../../packages/atlas-shared/src
 import { buildPlayerSheet } from '../../../../packages/atlas-host/src/sheets/templateSheets';
 import { cardRollFormula, type SheetCard } from '../../../../packages/atlas-host/src/sheets/sheetCards';
 import { applySheetEdit, PLAY_LIMITS, readPlayState, tokenHp, type SheetEdit } from '../../../../packages/atlas-host/src/sheets/playSheet';
+import { attackFormula, DAMAGE_WAIT_MS, DEGREE_NAMES, degreeOf, rangeCheck, strikeRange, withPart, type AttackResult, type Degree } from '../../../../packages/atlas-host/src/sheets/strikes';
+import { distanceBetweenTokens } from '../../../../packages/atlas-shared/src/app/measure/tokenDistance';
+import type { PlayerScene } from '../scene/sceneTypes';
 
 /** A sheets message stays under this, well inside a control message, with room for the envelope. */
 const SHEETS_BUDGET_BYTES = Math.floor(MAX_CONTROL_MESSAGE_BYTES * 0.75);
@@ -44,15 +47,58 @@ export interface SheetHostOptions {
   /** Calls `listener` when stat blocks may read differently (the statblock plugin updated); returns the stop. */
   onStatblocksChanged?(listener: () => void): () => void;
   /** Rolls a formula as the player's roll, named after the ability it was rolled from and with its side; false when refused. Without it sheets offer no rolls. */
-  rollFor?(player: SessionPlayer, formula: string, extras?: SheetRollExtras): boolean;
+  rollFor?(player: SessionPlayer, formula: string, extras?: SheetRollExtras): DiceRollResult | null;
   /** The frontmatter of the note the token links, for the playing part of its sheet (`playSheet.ts`); null where there is none. */
   readPlay?(token: Character): Record<string, unknown> | null;
   /** Changes that frontmatter through Obsidian (`processFrontMatter`); `change` returns false to leave it as it is. */
   editPlay?(token: Character, change: (frontmatter: Record<string, unknown>) => boolean): Promise<boolean>;
   /** Sets a token's current hit points in the GM's view; false when the view or the token is gone. */
   setHp?(viewId: string, tokenId: string, current: number): boolean;
+  /** A token's AC as the GM's rules read it now (its note's `ac`, adjusted by its conditions); null where it has none. Without it Strikes roll with no number to beat. */
+  armorClass?(token: TokenEntity): number | null;
+  /** Tells the GM how a player's Strike went. */
+  notify?(text: string): void;
+  /** Asks the GM whether to apply the damage a player rolled: in full, halved or not at all. */
+  askDamage?(question: { player: string; strike: string; target: string; amount: number; crit: boolean }, answer: (choice: 'full' | 'half' | 'none') => void): { hide(): void };
   now?: () => number;
 }
+
+type AttackMessage = Extract<ControlMessage, { type: 'sheet-attack' }>;
+
+/** A Strike that hit, whose damage waits for its player (`sheet-damage`). */
+interface PendingDamage {
+  playerId: string;
+  tokenId: string;
+  targetId: string;
+  sceneId: string;
+  viewId: string;
+  formula: string;
+  strike: string;
+  /** The target as the player sees it, and as the GM's map names it. */
+  targetShown: string;
+  targetName: string;
+  crit: boolean;
+  at: number;
+}
+
+/** Natural d20 of a roll: the one d20 that counted, if there is exactly one. */
+function naturalD20(roll: DiceRollResult): number | null {
+  const dice = roll.rolls.filter((die) => die.max === 20 && !(die as { dropped?: unknown }).dropped && !(die as { discarded?: unknown }).discarded);
+  return dice.length === 1 ? dice[0]!.value : null;
+}
+
+/** Text of a frontmatter value, or ''. */
+const textOf = (value: unknown): string => (typeof value === 'string' || typeof value === 'number' ? String(value) : '');
+
+/** A token's own name on the GM's map, or ''. */
+const tokenName = (token: TokenEntity): string => {
+  const name = (token as { name?: unknown }).name;
+  return typeof name === 'string' ? name.trim() : '';
+};
+
+/** A Golpe's name as the card writes it, without its cost ("Espada longa · 1 ação"). */
+const strikeName = (label: string): string => label.replace(/\s*·.*$/, '').trim() || label;
+const plainName = (text: string): string => strikeName(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
 const isCharacter = (token: TokenEntity | undefined): token is Character => token?.kind === 'character';
 
@@ -122,6 +168,8 @@ export class SheetHost implements SessionHandler {
   private readonly cache = new Map<string, { at: number; sheet: PlayerSheet | null }>();
   private readonly limit = new RateLimit(SHEET_LIMITS.rollsPerSecond);
   private readonly editLimit = new RateLimit(PLAY_LIMITS.editsPerSecond);
+  private readonly attackLimit = new RateLimit(SHEET_LIMITS.rollsPerSecond);
+  private readonly pending = new Map<string, PendingDamage>();
   /** Edits are written one after another, so two quick clicks never read the same note. */
   private editing: Promise<unknown> = Promise.resolve();
 
@@ -163,6 +211,14 @@ export class SheetHost implements SessionHandler {
       this.sheetEdit(player, message.tokenId, message.edit);
       return;
     }
+    if (message.type === 'sheet-attack') {
+      this.sheetAttack(player, message);
+      return;
+    }
+    if (message.type === 'sheet-damage') {
+      this.sheetDamage(player, message.attackId, message.bonus);
+      return;
+    }
     if (message.type !== 'sheet-roll' || !this.options.rollFor) return;
     if (!this.options.control.controls(player.playerId, message.tokenId) || !this.limit.allow(player.playerId, this.now())) return;
     const found = this.sheetRoll(player, message.tokenId, message.roll);
@@ -174,7 +230,131 @@ export class SheetHost implements SessionHandler {
     const bonus = message.roll.bonus;
     const formula = bonus ? `${found.formula} ${bonus < 0 ? '-' : '+'}${Math.abs(bonus)}[Modificador]` : found.formula;
     const label = bonus ? `${found.label} (${bonus < 0 ? '−' : '+'}${Math.abs(bonus)})`.slice(0, SHEET_LIMITS.name) : found.label;
-    this.options.rollFor(player, formula, { abilityName: label, ...(side ? { advantage: side } : {}) });
+    this.options.rollFor(player, formula, { abilityName: label, ...(side ? { advantage: side } : {}), ...this.rollerOf(message.tokenId, player.playerId) });
+  }
+
+  /** The token a roll is from and its stat block, so the GM's PF2e plugins read the roller's conditions. */
+  private rollerOf(tokenId: string, playerId: string): { tokenId: string; statblockPath?: string } {
+    const token = this.sceneOf(playerId)?.snapshot.objects.tokens[tokenId];
+    const path = isCharacter(token) && typeof token.statblockPath === 'string' ? token.statblockPath : '';
+    return { tokenId, ...(path ? { statblockPath: path } : {}) };
+  }
+
+  /**
+   * A player's Strike (fork, `strikes.ts`): only from a token they control and their scene shows, at another token they
+   * were sent, with a Golpe of the card they were sent. The range is measured on the GM's map, the attack rolled against
+   * the target's AC as the GM's rules read it; the player is told the degree, never the AC. A hit keeps its damage
+   * waiting for the player.
+   */
+  private sheetAttack(player: SessionPlayer, message: AttackMessage): void {
+    const { control, session } = this.options;
+    const rollFor = this.options.rollFor?.bind(this.options);
+    if (!rollFor || !control.controls(player.playerId, message.tokenId)) return;
+    const reply = (result: Omit<AttackResult, 'attackId' | 'tokenId'>): void => {
+      session.send(player.playerId, { v: 1, type: 'attack-result', result: { attackId: message.attackId, tokenId: message.tokenId, ...result } });
+    };
+    const slot = this.options.projection.slotOf(player.playerId);
+    const scene = this.sceneOf(player.playerId);
+    const sent = slot?.lastSent ?? null;
+    const token = scene?.snapshot.objects.tokens[message.tokenId];
+    if (!slot || !scene || !sent || !isCharacter(token) || !Object.hasOwn(scene.shown, message.tokenId)) return;
+    const card = this.cardOf(token);
+    const attackRoll = card?.rolls[message.attack.index];
+    const attackWritten = card ? cardRollFormula(card, message.attack.index, message.attack.text) : null;
+    const strike = strikeName(attackRoll?.label || 'Golpe').slice(0, 120);
+    const shownTarget = Object.hasOwn(sent.tokens, message.target) ? sent.tokens[message.target] : undefined;
+    const targetShown = (shownTarget?.name ?? 'Criatura').slice(0, 120);
+    if (!this.attackLimit.allow(player.playerId, this.now())) return reply({ strike, target: targetShown, refused: 'busy' });
+    const target = scene.snapshot.objects.tokens[message.target];
+    if (!shownTarget || !target || message.target === message.tokenId) return reply({ strike, target: targetShown, refused: 'target' });
+    if (!card || !attackRoll || !attackWritten) return reply({ strike, target: targetShown, refused: 'roll' });
+
+    // The range as the Golpe's text in the note says it, measured on the GM's map by the rules players measure with.
+    const frontmatter = this.options.readPlay?.(token) ?? null;
+    const attacks = Array.isArray(frontmatter?.attacks) ? frontmatter.attacks as unknown[] : [];
+    const entry = attacks.find((each) => typeof each === 'object' && each !== null && plainName(textOf((each as { name?: unknown }).name)) === plainName(attackRoll.label)) as { name?: unknown; desc?: unknown } | undefined;
+    const range = strikeRange(`${textOf(entry?.desc)} ${textOf(entry?.name)}`);
+    const distance = this.feetBetween(token, target, sent);
+    const check = distance === null ? { ok: true as const, penalty: 0 } : rangeCheck(range, distance);
+    if (!check.ok) return reply({ strike, target: targetShown, refused: 'range', ...(distance !== null ? { distance } : {}) });
+
+    const ac = this.armorClassOf(target);
+    const side = combinedSide(withoutWrittenSide(attackWritten).written, message.side ?? null);
+    let formula = withPart(attackFormula(withoutWrittenSide(attackWritten).formula), -check.penalty, 'Distância');
+    formula = withPart(formula, message.bonus ?? 0, 'Modificador');
+    const label = `${strike} → ${targetShown}`.slice(0, SHEET_LIMITS.name);
+    const rolled = rollFor(player, formula, { abilityName: label, ...(side ? { advantage: side } : {}), ...this.rollerOf(message.tokenId, player.playerId), ...(ac !== null ? { target: ac } : {}) });
+    if (!rolled) return reply({ strike, target: targetShown, refused: 'roll' });
+    const degree: Degree | undefined = ac !== null ? degreeOf(rolled.total, ac, naturalD20(rolled)) : undefined;
+    const hit = degree === undefined || degree >= 2;
+    const damageWritten = message.damage && card ? cardRollFormula(card, message.damage.index, message.damage.text) : null;
+    const crit = degree === 3;
+    if (hit && damageWritten) {
+      this.prunePending();
+      this.pending.set(message.attackId, {
+        playerId: player.playerId, tokenId: message.tokenId, targetId: message.target, sceneId: slot.sceneId, viewId: slot.tab.viewId,
+        formula: withoutWrittenSide(damageWritten).formula, strike, targetShown,
+        targetName: tokenName(target) || targetShown, crit, at: this.now(),
+      });
+    }
+    const targetName = tokenName(target) || targetShown;
+    this.options.notify?.(`${displayName(token) ?? player.name}: ${strike} → ${targetName}: ${degree !== undefined ? `${DEGREE_NAMES[degree]} (${rolled.total} contra CA ${ac})` : `${rolled.total} (alvo sem CA)`}${check.penalty ? ` · −${check.penalty} distância` : ''}`);
+    reply({
+      strike, target: targetShown, ...(degree !== undefined ? { degree } : {}), ...(distance !== null ? { distance } : {}),
+      ...(check.penalty ? { penalty: check.penalty } : {}), ...(hit && damageWritten ? { damage: { crit } } : {}),
+    });
+  }
+
+  /** The damage of a Strike that hit, rolled for its player (doubled on a critical hit); the GM decides what it does. */
+  private sheetDamage(player: SessionPlayer, attackId: string, bonus: number | undefined): void {
+    const rollFor = this.options.rollFor?.bind(this.options);
+    this.prunePending();
+    const pending = this.pending.get(attackId);
+    if (!rollFor || !pending || pending.playerId !== player.playerId) return;
+    this.pending.delete(attackId);
+    const base = withPart(pending.formula, bonus ?? 0, 'Modificador');
+    const label = `${pending.strike} → ${pending.targetShown}: dano${pending.crit ? ' (crítico ×2)' : ''}`.slice(0, SHEET_LIMITS.name);
+    const roller = this.rollerOf(pending.tokenId, player.playerId);
+    let rolled = pending.crit ? rollFor(player, `(${base})*2`, { abilityName: label, ...roller }) : null;
+    // An Atlas that does not multiply rolls it once: the GM is asked for twice the total.
+    let doubled = false;
+    if (!rolled) {
+      rolled = rollFor(player, base, { abilityName: label, ...roller });
+      doubled = pending.crit;
+    }
+    if (!rolled) return;
+    const amount = Math.max(0, Math.round(rolled.total * (doubled ? 2 : 1)));
+    const answer = (choice: 'full' | 'half' | 'none'): void => {
+      if (choice === 'none') return;
+      const token = this.options.projection.shownSnapshot(pending.sceneId)?.objects.tokens[pending.targetId];
+      const hp = tokenHp(token);
+      if (!hp) return;
+      const dealt = choice === 'half' ? Math.floor(amount / 2) : amount;
+      this.options.setHp?.(pending.viewId, pending.targetId, Math.max(0, hp.current - dealt));
+    };
+    if (this.options.askDamage) this.options.askDamage({ player: player.name, strike: pending.strike, target: pending.targetName, amount, crit: pending.crit }, answer);
+  }
+
+  private prunePending(): void {
+    const now = this.now();
+    for (const [id, pending] of this.pending) if (now - pending.at > DAMAGE_WAIT_MS) this.pending.delete(id);
+  }
+
+  /** Feet between two tokens of the GM's map, by the grid and rules the player's scene was sent with; null where it has no grid. */
+  private feetBetween(a: TokenEntity, b: TokenEntity, sent: PlayerScene): number | null {
+    const grid = sent.measurement.snapGrid ?? sent.grid;
+    if (!grid || !(grid.size > 0)) return null;
+    const cells = distanceBetweenTokens(a, b, { type: grid.type, size: grid.size, offsetX: grid.offsetX, offsetY: grid.offsetY, snapToGrid: sent.measurement.snapToGrid }, sent.measurement);
+    return Number.isFinite(cells) ? Math.round(cells * sent.measurement.unitDistance * 100) / 100 : null;
+  }
+
+  private armorClassOf(token: TokenEntity): number | null {
+    try {
+      return this.options.armorClass?.(token) ?? null;
+    } catch (error) {
+      console.warn("[Atlas VTT Connect] Could not read a target's AC:", error);
+      return null;
+    }
   }
 
   /** The ability a roll of `player`'s sheet is named after, from the GM's own copy of it; null when they have no such roll. */
@@ -215,6 +395,8 @@ export class SheetHost implements SessionHandler {
     const known = new Set(players.map((player) => player.playerId));
     this.limit.retain(known);
     this.editLimit.retain(known);
+    this.attackLimit.retain(known);
+    for (const [id, pending] of this.pending) if (!known.has(pending.playerId)) this.pending.delete(id);
   }
 
   /**

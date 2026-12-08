@@ -5,7 +5,7 @@
  * it the session runs without that feature (no token assignments, no dice, no lasers relayed).
  */
 import { PlayerColors } from './tools/playerColors';
-import type { ViewsApi } from '@atlas-vtt/api-types';
+import type { DiceRollResult, ViewsApi } from '@atlas-vtt/api-types';
 import { Notice } from 'obsidian';
 import { AssetServer } from './assets/AssetServer';
 import type { TokenControl } from './control/TokenControl';
@@ -77,7 +77,7 @@ export interface OptionalParts {
   tokenControl?: (context: HostedContext) => HostedPart & { readonly control: TokenControl };
   /** Players' dice, rolled and logged through Atlas's dice (B7). Without it players cannot roll. */
   dice?: (context: HostedContext) => HostedPart & {
-    rollFor?: (player: SessionPlayer, formula: string, extras?: SheetRollExtras) => boolean;
+    rollFor?: (player: SessionPlayer, formula: string, extras?: SheetRollExtras) => DiceRollResult | null;
     /** Names players' physical sheet rolls from the sheets part. */
     useSheets?: (sheets: SheetRollLabels | null) => void;
   };
@@ -87,7 +87,7 @@ export interface OptionalParts {
    * Players' own sheets: the tokens they control with their exact numbers and stat blocks, and rolls from them through
    * the dice part. Needs token control; without it no sheet is sent.
    */
-  sheets?: (context: HostedContext & { control: TokenControl; rollFor?: (player: SessionPlayer, formula: string, extras?: SheetRollExtras) => boolean }) => HostedPart & Partial<SheetRollLabels>;
+  sheets?: (context: HostedContext & { control: TokenControl; rollFor?: (player: SessionPlayer, formula: string, extras?: SheetRollExtras) => DiceRollResult | null }) => HostedPart & Partial<SheetRollLabels>;
   /** Players' lasers and the GM's (B7). Without it no laser is relayed. */
   laser?: (context: HostedContext) => HostedPart;
   /** Players' pings, relayed to their scene and shown in the GM's view where Connect can draw on it. */
@@ -261,7 +261,7 @@ export async function hostSession(env: HostEnvironment, sharing: HostedSharingHo
   boardHub?.useResourceShows(env.resourceShows ? (mapPath, tokenId) => env.resourceShows?.(mapPath, tokenId) ?? null : null);
 
   const notes = env.notes?.(context) ?? null;
-  const rollFor = dice?.rollFor ? (player: SessionPlayer, formula: string, extras?: SheetRollExtras): boolean => dice.rollFor?.(player, formula, extras) ?? false : null;
+  const rollFor = dice?.rollFor ? (player: SessionPlayer, formula: string, extras?: SheetRollExtras): DiceRollResult | null => dice.rollFor?.(player, formula, extras) ?? null : null;
   const sheets = tokenControl && env.sheets ? env.sheets({ ...context, control: tokenControl.control, ...(rollFor ? { rollFor } : {}) }) : null;
   // Players' physical sheet rolls are named from the GM's own copy of their sheets.
   dice?.useSheets?.(sheets && typeof sheets.rollLabel === 'function' ? { rollLabel: sheets.rollLabel.bind(sheets) } : null);

@@ -111,7 +111,14 @@ function isRoll(value: unknown): value is DiceRollResult {
 /** A roll's source naming the player who rolled it and the ability of their sheet it was rolled from. */
 function sourceOf(request: PlayerRollRequest): DiceRollResult['source'] | undefined {
   if (!request.rolledBy) return undefined;
-  return { type: 'toolbar', tokenName: request.rolledBy, ...(request.abilityName ? { abilityName: request.abilityName } : {}) };
+  return {
+    type: 'toolbar', tokenName: request.rolledBy, ...(request.abilityName ? { abilityName: request.abilityName } : {}),
+    // Fork: the token and stat block the roll is from, so Atlas's plugins (PF2e conditions) read the roller's conditions,
+    // and the number to beat as Tabletop QoL's target, which PF2e's degree of success is judged by.
+    ...(request.tokenId ? { tokenId: request.tokenId } : {}),
+    ...(request.statblockPath ? { statblockPath: request.statblockPath } : {}),
+    ...(typeof request.target === 'number' ? { tabletopQol: { target: request.target, under: false, name: request.abilityName ?? '' } } : {}),
+  };
 }
 
 export function stockDiceApi(deps: StockDiceDeps): DiceApi {

@@ -4,8 +4,9 @@
  * so it imports nothing from Obsidian.
  */
 import type { SheetEdit } from '../../../packages/atlas-host/src/sheets/playSheet';
+import type { AttackResult } from '../../../packages/atlas-host/src/sheets/strikes';
 import type { DiceSelection } from '@atlas-vtt/shared/rules';
-import { decodeControl, encodeControl, type DeviceProof, type PresencePlayer, type TableProof } from './protocol';
+import { decodeControl, encodeControl, type ControlMessage, type DeviceProof, type PresencePlayer, type TableProof } from './protocol';
 import { PlayerSceneInbox } from './playerSessionScene';
 import type { BoardCamera, BoardCutscene, BoardExtras, CutsceneCamera } from './scene/boardTypes';
 import { CutsceneExtrasInbox, mergeBoardExtras } from './scene/cutsceneExtrasInbox';
@@ -85,6 +86,8 @@ export interface PlayerSessionOptions {
   onLaser?(laser: PlayerLaser): void;
   /** The sheets of the tokens this player controls (`token-sheets`): their exact numbers and stat blocks. */
   onSheets?(entries: readonly TokenSheet[]): void;
+  /** How one of this player's Strikes went (fork, `attack-result`). */
+  onAttackResult?(result: AttackResult): void;
   /** Someone else's ping, for the scene `sceneId`. */
   onPing?(ping: PlayerPing): void;
   /**
@@ -275,6 +278,20 @@ export class PlayerSession {
     return true;
   }
 
+  /** Asks the GM to roll a Golpe of the player's sheet at a token they see (fork, `strikes.ts`); false when it cannot go. */
+  sendSheetAttack(request: Omit<Extract<ControlMessage, { type: 'sheet-attack' }>, 'v' | 'type'>): boolean {
+    if (this.finished || this.state.status !== 'admitted' || !this.link) return false;
+    this.link.send('control', encodeControl({ v: 1, type: 'sheet-attack', ...request }));
+    return true;
+  }
+
+  /** Asks the GM to roll the damage of a Strike that hit (fork); false when it cannot go. */
+  sendSheetDamage(attackId: string, bonus?: number): boolean {
+    if (this.finished || this.state.status !== 'admitted' || !this.link) return false;
+    this.link.send('control', encodeControl({ v: 1, type: 'sheet-damage', attackId, ...(bonus ? { bonus } : {}) }));
+    return true;
+  }
+
   /** Sends new points of this player's laser for the scene they have; false when it cannot go. */
   sendLaser(points: readonly ScenePoint[], lifted: boolean, dt?: readonly number[], color?: string, size?: number): boolean {
     const scene = this.inbox.scene;
@@ -426,6 +443,9 @@ export class PlayerSession {
         break;
       case 'dice-log':
         this.options.onDiceLog?.(message.entries, message.replay);
+        break;
+      case 'attack-result':
+        this.options.onAttackResult?.(message.result);
         break;
       case 'token-sheets':
         this.options.onSheets?.(message.entries);

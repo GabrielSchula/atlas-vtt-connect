@@ -4,7 +4,7 @@
  * show it, unless its template hides fields from players.
  */
 import { TFile, type App, type EventRef } from 'obsidian';
-import type { Character } from '@atlas-vtt/api-types';
+import type { Character, TokenEntity } from '@atlas-vtt/api-types';
 import type { StatblockSource } from '../app/online/atlas/toolParts';
 import { linkedCreatures, notePath } from '../../packages/atlas-host/src/sheets/linkedCreature';
 import { templateHidesFields } from '../../packages/atlas-host/src/sheets/templateSheets';
@@ -43,6 +43,19 @@ export function obsidianStatblocks(app: App): StatblockSource {
       const file = noteOf(app, token);
       const frontmatter = file ? app.metadataCache.getFileCache(file)?.frontmatter : undefined;
       return frontmatter ? { ...frontmatter } : null;
+    },
+    armorClass(token: TokenEntity): number | null {
+      const path = typeof (token as { statblockPath?: unknown }).statblockPath === 'string' ? notePath((token as { statblockPath: string }).statblockPath) : '';
+      const file = path ? app.vault.getAbstractFileByPath(path) : null;
+      const frontmatter = file instanceof TFile ? app.metadataCache.getFileCache(file)?.frontmatter as Record<string, unknown> | undefined : undefined;
+      const resources = (token as { resources?: Record<string, { current?: unknown } | undefined> }).resources;
+      const raw = frontmatter?.ac ?? frontmatter?.ca ?? frontmatter?.AC ?? frontmatter?.CA ?? resources?.ac?.current ?? resources?.ca?.current;
+      const base = Number(/-?\d+/.exec(typeof raw === 'number' || typeof raw === 'string' ? String(raw) : '')?.[0]);
+      if (!Number.isFinite(base)) return null;
+      // The PF2e conditions plugin of this vault (off-guard, frightened…) adjusts it, where it is on.
+      const conditions = (app as unknown as { plugins?: { plugins?: Record<string, { api?: { acOf?: (token: unknown, base: number) => unknown } } | undefined> } }).plugins?.plugins?.['pf2e-condicoes']?.api;
+      const adjusted = typeof conditions?.acOf === 'function' ? conditions.acOf(token, base) : base;
+      return typeof adjusted === 'number' && Number.isFinite(adjusted) ? adjusted : base;
     },
     async editFrontmatter(token: Character, change: (frontmatter: Record<string, unknown>) => boolean): Promise<boolean> {
       const file = noteOf(app, token);

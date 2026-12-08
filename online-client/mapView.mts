@@ -43,6 +43,7 @@ import { computeTokenPixelSize, computeTokenStrokeWidth, getTokenRingCenterRadiu
 
 import { nextTurnOf, turnNotice, turnOf } from '../src/app/online/view/turns';
 import { createPinsLayer, pinAt } from '../src/app/online/view/layers/pinsLayer';
+import { distanceBetweenTokens } from '../packages/atlas-shared/src/app/measure/tokenDistance';
 
 /** A press that moves further than this, in CSS pixels, pans or drags instead of selecting. */
 const CLICK_TOLERANCE = 5;
@@ -117,6 +118,14 @@ export interface MapViewOptions {
 /** How long the GM is waited for before a note is said to be unavailable (an older Connect never answers). */
 export const NOTE_WAIT_MS = 10_000;
 
+/** A Strike waiting for its target (fork, `strikeView.mts`). */
+export interface TargetRequest {
+  /** The attacking token, which is never its own target. */
+  from: string;
+  onHover(tokenId: string | null): void;
+  onPick(tokenId: string): void;
+}
+
 export class MapView {
   private readonly camera: CameraController;
   private readonly renderer: PlayerViewRenderer;
@@ -142,6 +151,8 @@ export class MapView {
   private hovered: string | null = null;
   /** Ctrl or Cmd is down: Atlas then shows a token's stat block instead of its conditions card. */
   private modifier = false;
+  /** A Strike waiting for its target (fork): a click on a token picks it instead of selecting it. */
+  private targeting: TargetRequest | null = null;
   /** Where the last press began, so a click that dragged (a pan) does not select. */
   private pressedAt: { x: number; y: number } | null = null;
   /** What the toolbar was last told. */
@@ -228,6 +239,42 @@ export class MapView {
     this.updateTurn();
     this.updateHandout();
     this.initiative?.update(scene);
+  }
+
+  /**
+   * Fork: waits for the player to click the target of a Strike. The token under the pointer is told as it changes
+   * (`onHover`), a click on a token other than the attacker picks it (`onPick`), and the wait ends there or with
+   * `cancelTarget`. Escape is the caller's.
+   */
+  pickTarget(request: TargetRequest): void {
+    this.targeting = request;
+    this.options.canvas.classList.add('is-targeting');
+    request.onHover(this.hovered && this.hovered !== request.from ? this.hovered : null);
+  }
+
+  cancelTarget(): void {
+    if (!this.targeting) return;
+    this.targeting = null;
+    this.options.canvas.classList.remove('is-targeting');
+  }
+
+  /** A token's name as this player's scene shows it. */
+  nameOf(tokenId: string): string | null {
+    return this.scene?.tokens[tokenId]?.name ?? null;
+  }
+
+  /** Feet between two tokens of the scene as the GM's rules measure them, where they stand now; null without a grid or a token. */
+  feetBetween(from: string, to: string): number | null {
+    const scene = this.scene;
+    const a = scene?.tokens[from];
+    const b = scene?.tokens[to];
+    const grid = scene ? scene.measurement.snapGrid ?? scene.grid : null;
+    if (!scene || !a || !b || !grid || !(grid.size > 0)) return null;
+    const positions = this.moves.overlay().positions;
+    const at = (id: string, token: typeof a): typeof a => ({ ...token, ...(positions.get(id) ?? {}) });
+    const cells = distanceBetweenTokens(at(from, a), at(to, b),
+      { type: grid.type, size: grid.size, offsetX: grid.offsetX, offsetY: grid.offsetY, snapToGrid: scene.measurement.snapToGrid }, scene.measurement);
+    return Number.isFinite(cells) ? Math.round(cells * scene.measurement.unitDistance * 100) / 100 : null;
   }
 
   /** The sheets of the tokens this player controls (`token-sheets`): Ctrl+hover over one shows its stat block. */
@@ -545,6 +592,7 @@ export class MapView {
     if (hovered !== this.hovered) {
       this.hovered = hovered;
       this.renderer.setOverlay(this.tokenOverlay());
+      if (this.targeting) this.targeting.onHover(hovered && hovered !== this.targeting.from ? hovered : null);
     }
     const rect = this.options.canvas.getBoundingClientRect();
     // Ctrl or Cmd over one of the player's tokens: its stat block by the pointer, as Atlas previews one.
@@ -635,9 +683,20 @@ export class MapView {
     canvas.addEventListener('click', (event) => {
       const from = this.pressedAt;
       this.pressedAt = null;
-      if (this.tools.tool !== 'move' || (from && Math.hypot(event.clientX - from.x, event.clientY - from.y) > CLICK_TOLERANCE)) return;
+      if (from && Math.hypot(event.clientX - from.x, event.clientY - from.y) > CLICK_TOLERANCE) return;
       const rect = canvas.getBoundingClientRect();
       const point = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      // A Strike waiting for its target takes a click on any other token, whatever the tool.
+      const targeting = this.targeting;
+      if (targeting && this.scene) {
+        const id = tokenAt(this.scene, this.moves.overlay().positions, this.camera.toWorld(point));
+        if (id && id !== targeting.from) {
+          this.cancelTarget();
+          targeting.onPick(id);
+        }
+        return;
+      }
+      if (this.tools.tool !== 'move') return;
       // A readable pin opens its note when no token is there: tokens win, as in Atlas.
       if (!this.openPinAt(point)) this.select(point);
     }, { signal });

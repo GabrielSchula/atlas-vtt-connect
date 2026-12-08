@@ -6,7 +6,7 @@
  * reads the formula from its own copy of the sheet. An entry's name opens its words. The button shows only while a
  * sheet of the player's has a card.
  */
-import type { SheetRollRef, TokenSheet } from '../packages/atlas-host/src/sheets/sheets';
+import type { AdvantageSide, SheetRollRef, TokenSheet } from '../packages/atlas-host/src/sheets/sheets';
 import { toolIconUrl } from '../src/app/online/page/toolIcons';
 import { actionGroups } from './actionPanel.mts';
 import { sanitizeCardHtml } from './cardView.mts';
@@ -18,6 +18,19 @@ export interface ActionsViewOptions {
   button: HTMLButtonElement;
   menu: HTMLElement;
   onRoll(tokenId: string, roll: SheetRollRef): boolean;
+  /** Fork: a Golpe's attack waits for its target on the map (`strikeView.mts`) instead of rolling at once. */
+  onStrike?(strike: StrikeAsk): void;
+}
+
+/** A Golpe the player asked to make: its attack and damage rolls on the card, its words (the range), side and modifier. */
+export interface StrikeAsk {
+  tokenId: string;
+  name: string;
+  text: string;
+  attack: { index: number; text: string };
+  damage: { index: number; text: string } | null;
+  side: AdvantageSide | null;
+  bonus: number;
 }
 
 const LABEL = 'Ações';
@@ -138,8 +151,26 @@ export class ActionsView {
           const ref: SheetRollRef = { kind: 'card', index: roll.index, text: cardRoll.text };
           const tokenId = entry.tokenId;
           const may = mayHaveAdvantage(cardRoll.formula);
+          // A Golpe's attack: aimed at a token on the map (fork).
+          const damageRoll = action.rolls.find((each) => each.kind === 'damage');
+          const damageCard = damageRoll ? card.rolls[damageRoll.index] : undefined;
+          const strike = group.title === 'Golpes' && roll.kind === 'attack' && this.options.onStrike
+            ? (side: AdvantageSide | null, bonus: number): void => this.options.onStrike?.({
+              tokenId, name: action.name, text: action.text, attack: { index: roll.index, text: cardRoll.text },
+              damage: damageRoll && damageCard ? { index: damageRoll.index, text: damageCard.text } : null, side, bonus,
+            })
+            : null;
+          if (strike) button.setAttribute('aria-label', `${roll.label} — escolha o alvo no mapa (Shift: vantagem, Alt: desvantagem; Ctrl: modificador)`);
           button.addEventListener('click', (event) => {
             const side = may ? advantageSide(event.shiftKey, event.altKey) : null;
+            if (strike) {
+              this.setOpen(false);
+              if (wantsModifier(event)) {
+                event.preventDefault();
+                askModifier(doc, `${action.name}: ${roll.label}`, may, side, (choice) => strike(choice.side ?? null, choice.bonus ?? 0));
+              } else strike(side, 0);
+              return;
+            }
             // Ctrl-click (Cmd on a Mac): the modifier dialog first (a multiple attack penalty, a circumstance bonus…).
             if (wantsModifier(event)) {
               event.preventDefault();

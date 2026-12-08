@@ -28,6 +28,7 @@ import { DiceDisplayView } from './diceDisplayView.mts';
 import { DiceLogView } from './diceLogView.mts';
 import { SheetView } from './sheetView.mts';
 import { ActionsView } from './actionsView.mts';
+import { StrikeView } from './strikeView.mts';
 import { DiceTrayView } from './diceTrayView.mts';
 import { fillList } from './fillList.mts';
 import { decodeImage } from './imageDecoder.mts';
@@ -224,7 +225,17 @@ const sheets = new SheetView({
 const actions = new ActionsView({
   button: element<HTMLButtonElement>('actions-button'), menu: element('actions-menu'),
   onRoll: (tokenId, roll) => session?.sendSheetRoll(tokenId, roll) ?? false,
+  onStrike: (ask) => strikes?.aim(ask),
 });
+// Fork: a Golpe aimed at a token on the 2D map, checked and rolled by the GM's Atlas.
+const strikes = map ? new StrikeView({
+  panel: element('strike-panel'),
+  map,
+  nameOf: (tokenId) => map.nameOf(tokenId),
+  sendAttack: (request) => session?.sendSheetAttack(request) ?? false,
+  sendDamage: (attackId, bonus) => session?.sendSheetDamage(attackId, bonus) ?? false,
+  rollPlain: (tokenId, roll) => session?.sendSheetRoll(tokenId, roll) ?? false,
+}) : null;
 const diceLog = new DiceLogView({
   panel: element('dice-log'), list: element('dice-log-list'), empty: element('dice-log-empty'),
   closeButton: element('dice-log-close'), toggleButton: element('dice-log-button'), toast: element('dice-toast'),
@@ -489,6 +500,7 @@ if (!target) {
       onPing: (ping) => map.receivePing(ping),
       onTemplates: (sceneId, templates) => map.receiveTemplates(sceneId, templates),
       onSpells: (sceneId, spells, asks) => map.receiveSpells(sceneId, spells, asks),
+      onAttackResult: (result) => strikes?.receive(result),
       onSheets: (entries) => {
         sheets.receive(entries);
         actions.receive(entries);

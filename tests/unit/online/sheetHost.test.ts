@@ -1,3 +1,4 @@
+import type { DiceRollResult } from '@atlas-vtt/api-types';
 import { describe, expect, it, vi } from 'vitest';
 import type { SessionHandler, SessionPlayer } from '../../../src/app/online/GmSession';
 import { TokenControl } from '../../../src/app/online/control/TokenControl';
@@ -19,7 +20,7 @@ function world(readCard?: (token: { name?: unknown }) => SheetCard | null | unde
   const shown: Record<string, unknown> = { hero: {}, ogre: {} };
   const slotListeners: Array<(change: never) => void> = [];
   const control = new TokenControl();
-  const rollFor = vi.fn(() => true);
+  const rollFor = vi.fn((): DiceRollResult | null => ({ id: 'r', timestamp: 0, formula: '', rolls: [], modifiers: 0, total: 0 }) as DiceRollResult);
   const host = new SheetHost({
     session: {
       use: (h: SessionHandler) => { handler = h; return () => { handler = null; }; },
@@ -82,10 +83,10 @@ describe('players\' own sheets', () => {
     const w = world();
     w.control.set('hero', 'p1', true);
     w.handler().onMessage?.(ANA, { v: 1, type: 'sheet-roll', tokenId: 'hero', roll: { kind: 'text', section: 0, item: 0, index: 1, text: '1d8 + 3' } });
-    expect(w.rollFor).toHaveBeenCalledWith(ANA, '1d8+3', { abilityName: 'Sword' });
+    expect(w.rollFor).toHaveBeenCalledWith(ANA, '1d8+3', { abilityName: 'Sword', tokenId: 'hero', statblockPath: 'Anna.md' });
     // A bare bonus, which Atlas adds to the dice set's default roll, with the side asked for.
     w.handler().onMessage?.(ANA, { v: 1, type: 'sheet-roll', tokenId: 'hero', roll: { kind: 'check', index: 1, side: 'advantage' } });
-    expect(w.rollFor).toHaveBeenLastCalledWith(ANA, '+2', { abilityName: 'DEX check', advantage: 'advantage' });
+    expect(w.rollFor).toHaveBeenLastCalledWith(ANA, '+2', { abilityName: 'DEX check', advantage: 'advantage', tokenId: 'hero', statblockPath: 'Anna.md' });
     w.rollFor.mockClear();
     // Other text at that place (an older page cuts the text another way) rolls nothing.
     w.handler().onMessage?.(ANA, { v: 1, type: 'sheet-roll', tokenId: 'hero', roll: { kind: 'text', section: 0, item: 0, index: 1 } });
@@ -105,11 +106,11 @@ describe('players\' own sheets', () => {
       w.handler().onMessage?.(ANA, { v: 1, type: 'sheet-roll', tokenId: 'hero', roll: { kind: 'text', section: 0, item: 0, index, text, ...(side ? { side } : {}) } });
       return w;
     };
-    expect(rolled(0, '+5 adv').rollFor).toHaveBeenCalledWith(ANA, '+5', { abilityName: 'Sword', advantage: 'advantage' });
-    expect(rolled(1, '1d8 + 3 dis').rollFor).toHaveBeenCalledWith(ANA, '1d8+3', { abilityName: 'Sword', advantage: 'disadvantage' });
+    expect(rolled(0, '+5 adv').rollFor).toHaveBeenCalledWith(ANA, '+5', { abilityName: 'Sword', advantage: 'advantage', tokenId: 'hero', statblockPath: 'Anna.md' });
+    expect(rolled(1, '1d8 + 3 dis').rollFor).toHaveBeenCalledWith(ANA, '1d8+3', { abilityName: 'Sword', advantage: 'disadvantage', tokenId: 'hero', statblockPath: 'Anna.md' });
     // The same side asked for changes nothing; the opposite one cancels the written one.
-    expect(rolled(0, '+5 adv', 'advantage').rollFor).toHaveBeenCalledWith(ANA, '+5', { abilityName: 'Sword', advantage: 'advantage' });
-    expect(rolled(0, '+5 adv', 'disadvantage').rollFor).toHaveBeenCalledWith(ANA, '+5', { abilityName: 'Sword' });
+    expect(rolled(0, '+5 adv', 'advantage').rollFor).toHaveBeenCalledWith(ANA, '+5', { abilityName: 'Sword', advantage: 'advantage', tokenId: 'hero', statblockPath: 'Anna.md' });
+    expect(rolled(0, '+5 adv', 'disadvantage').rollFor).toHaveBeenCalledWith(ANA, '+5', { abilityName: 'Sword', tokenId: 'hero', statblockPath: 'Anna.md' });
     // The GM finds the formula again without the word, for the rerolls a thrown roll may hold.
     const w = world(undefined, 'Stealth +5 adv. Hit: 1d8 + 3 dis.');
     w.control.set('hero', 'p1', true);
@@ -136,7 +137,7 @@ describe('players\' own sheets', () => {
     w.control.set('hero', 'p1', true);
     expect(w.sheetsFor('p1')[0]?.[0]).toMatchObject({ card, sheet: { name: 'Anna' } });
     w.handler().onMessage?.(ANA, { v: 1, type: 'sheet-roll', tokenId: 'hero', roll: { kind: 'card', index: 0, text: 'Claws', side: 'advantage' } });
-    expect(w.rollFor).toHaveBeenCalledWith(ANA, '1d6+2', { abilityName: 'Attack', advantage: 'advantage' });
+    expect(w.rollFor).toHaveBeenCalledWith(ANA, '1d6+2', { abilityName: 'Attack', advantage: 'advantage', tokenId: 'hero', statblockPath: 'Anna.md' });
     w.rollFor.mockClear();
     // Other text at that place, or a place the card has no roll at, rolls nothing.
     w.handler().onMessage?.(ANA, { v: 1, type: 'sheet-roll', tokenId: 'hero', roll: { kind: 'card', index: 0, text: '99d100' } });

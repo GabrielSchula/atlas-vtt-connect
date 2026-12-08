@@ -11,6 +11,10 @@ import {
 import type { BoardCamera, BoardCutscene, BoardExtras } from './scene/boardTypes';
 import { isBoardCamera, isBoardCutscene, isBoardExtras, isBoardPart, isCutsceneKeyName, isCutsceneRunId, isCutscenePose } from './scene/boardValidation';
 import { isSheetEdit, type SheetEdit } from '../../../packages/atlas-host/src/sheets/playSheet';
+import { isAttackId, isAttackResult, isCardRollRef, type AttackResult, type CardRollRef } from '../../../packages/atlas-host/src/sheets/strikes';
+
+/** A player's own modifier on a roll: absent, or a whole number from −50 to +50 but 0 (`modifierDialog.mts`). */
+const isModifier = (value: unknown): boolean => value === undefined || (typeof value === 'number' && Number.isInteger(value) && value !== 0 && Math.abs(value) <= 50);
 import { ADVANTAGE_SIDES, isSheetRollRef, isTokenSheets, type AdvantageSide, type SheetRollRef, type TokenSheet } from '../../../packages/atlas-host/src/sheets/sheets';
 import { isPingPoint } from './tools/pings';
 import { isArPose, type ArPose } from './tools/arViews';
@@ -130,6 +134,12 @@ export type ControlMessage =
   /** Player to GM: a roll from their own sheet, by where it is on it; the GM finds the formula on its own copy. */
   | { v: 1; type: 'sheet-roll'; tokenId: string; roll: SheetRollRef }
   | { v: 1; type: 'sheet-edit'; tokenId: string; edit: SheetEdit }
+  /** Player to GM (fork): a Golpe of their sheet at a token they see; the GM checks the range and rolls it against its AC (`strikes.ts`). */
+  | { v: 1; type: 'sheet-attack'; tokenId: string; attackId: string; attack: CardRollRef; damage: CardRollRef | null; target: string; bonus?: number; side?: AdvantageSide }
+  /** Player to GM (fork): the damage of a Strike that hit, which waits for them (`attack-result`). */
+  | { v: 1; type: 'sheet-damage'; attackId: string; bonus?: number }
+  /** GM to one player (fork): how their Strike went. */
+  | { v: 1; type: 'attack-result'; result: AttackResult }
   /** Player to GM: asks to open or close one of the doors of `sceneId` they were sent, by its opening. The GM allows or denies it. */
   | { v: 1; type: 'door-request'; sceneId: string; x1: number; y1: number; x2: number; y2: number }
   /** A ping at a world point of `sceneId`. Players send it without `from`; the GM relays it with `from` and the colour. */
@@ -191,7 +201,7 @@ type Vec3 = { x: number; y: number; z: number };
 
 /** What an admitted player may send besides `ping`, `pong` and `bye`; the GM drops every other type from a player. */
 export const PLAYER_MESSAGE_TYPES: ReadonlySet<ControlMessage['type']> = new Set<ControlMessage['type']>([
-  'scene-resync', 'token-move', 'dice-roll', 'dice-result', 'laser', 'sheet-roll', 'sheet-edit', 'map-ping', 'map-template', 'note-request', 'board-request', 'ar-view', 'ar-survey', 'map-spell', 'player-color', 'cutscene-ready', 'door-request',
+  'scene-resync', 'token-move', 'dice-roll', 'dice-result', 'laser', 'sheet-roll', 'sheet-edit', 'sheet-attack', 'sheet-damage', 'map-ping', 'map-template', 'note-request', 'board-request', 'ar-view', 'ar-survey', 'map-spell', 'player-color', 'cutscene-ready', 'door-request',
 ]);
 
 export type Decoded =
@@ -257,6 +267,10 @@ const VALIDATORS: Record<ControlMessage['type'], (m: Fields) => boolean> = {
   'token-sheets': (m) => isTokenSheets(m.entries),
   'sheet-roll': (m) => isSceneId(m.tokenId) && isSheetRollRef(m.roll),
   'sheet-edit': (m) => isSceneId(m.tokenId) && isSheetEdit(m.edit),
+  'sheet-attack': (m) => isSceneId(m.tokenId) && isAttackId(m.attackId) && isCardRollRef(m.attack) && (m.damage === null || isCardRollRef(m.damage))
+    && isSceneId(m.target) && isModifier(m.bonus) && (m.side === undefined || (ADVANTAGE_SIDES as readonly unknown[]).includes(m.side)),
+  'sheet-damage': (m) => isAttackId(m.attackId) && isModifier(m.bonus),
+  'attack-result': (m) => isAttackResult(m.result),
   'map-template': (m) => isSceneId(m.sceneId) && [m.add, m.remove, m.clear].filter((part) => part !== undefined).length === 1
     && (m.add === undefined || (typeof m.add === 'object' && m.add !== null && isTemplateDraft(m.add)))
     && (m.remove === undefined || isTemplateId(m.remove)) && (m.clear === undefined || m.clear === true),

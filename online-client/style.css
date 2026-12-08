@@ -923,3 +923,36 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 .play-sheet input::-webkit-outer-spin-button, .play-sheet input::-webkit-inner-spin-button { margin: 0; -webkit-appearance: none; }
 .play-sheet input:focus-visible, .play-notes:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+
+/* Fork: a Golpe aimed at a token (`strikeView.mts`): a panel at the top of the map while the player picks the target,
+   then the degree of success and the damage button. A crosshair over the map while aiming. */
+#map.is-targeting, #map.is-targeting.can-grab { cursor: crosshair; }
+.strike-panel {
+  display: grid; gap: 8px; min-width: min(320px, calc(100vw - 32px)); max-width: min(420px, calc(100vw - 32px)); box-sizing: border-box;
+  padding: 12px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--bar); color: var(--text);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28); pointer-events: auto; backdrop-filter: blur(8px);
+  --strike-red: #d0473f; --strike-green: #2e9a62; --strike-amber: #d08a1c;
+}
+.strike-panel[hidden] { display: none; }
+.strike-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.strike-name { font-size: 15px; font-weight: 700; }
+.strike-target { font-size: 15px; font-weight: 600; }
+.strike-range, .strike-tag { color: var(--muted); font-size: 12px; font-weight: 600; }
+.strike-tag { padding: 1px 6px; border-radius: 6px; background: color-mix(in oklch, var(--accent) 16%, transparent); color: var(--accent); }
+.strike-line { margin: 0; color: var(--muted); font-size: 13px; }
+.strike-line strong { color: var(--text); }
+.strike-line.is-ok strong { color: var(--strike-green); }
+.strike-line.is-warning { color: var(--strike-red); }
+.strike-verdict { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -0.01em; }
+.strike-verdict.is-degree-3 { color: var(--strike-green); }
+.strike-verdict.is-degree-2 { color: var(--strike-green); }
+.strike-verdict.is-degree-1 { color: var(--strike-amber); }
+.strike-verdict.is-degree-0 { color: var(--strike-red); }
+.strike-verdict.is-degree-unknown { font-size: 15px; color: var(--muted); }
+.strike-details { margin: -4px 0 0; color: var(--muted); font-size: 12px; }
+.strike-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.strike-button { min-height: 34px; padding: 0 14px; border-radius: 9px; font-size: 13px; }
+.strike-button.is-quiet { background: transparent; color: var(--muted); border: 1px solid var(--border); }
+.strike-button.is-quiet:hover { color: var(--text); }
+.strike-button.is-damage { background: var(--strike-red); }
+.strike-panel[data-phase="aiming"] { border-color: color-mix(in oklch, var(--accent) 55%, var(--border)); }

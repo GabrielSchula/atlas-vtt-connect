@@ -25,6 +25,11 @@ import type { AdvantageSide, SheetRollRef } from '../../../../packages/atlas-hos
 export interface SheetRollExtras {
   abilityName?: string;
   advantage?: AdvantageSide;
+  /** The token whose sheet the roll is from, and its stat block: Atlas's plugins read the roller's conditions by them (fork). */
+  tokenId?: string;
+  statblockPath?: string;
+  /** A number to beat (a target's AC), told to Atlas's plugins as Tabletop QoL's target (fork). */
+  target?: number;
 }
 
 /** A player's roll as `DiceHostOptions.roll` gets it: Atlas's request and what a roll from a sheet adds. */
@@ -44,7 +49,7 @@ const MAX_API_ROLLED_BY = 40;
  * side as a d20 kept high or low, the dice of a d20 system's stat block (a bare bonus is added to `2d20kh1`).
  */
 export function foldedRequest(request: PlayerRollRequest): DiceRollRequest {
-  const { abilityName, advantage, ...base } = request;
+  const { abilityName, advantage, tokenId: _tokenId, statblockPath: _statblockPath, target: _target, ...base } = request;
   const rolledBy = base.rolledBy && abilityName ? `${base.rolledBy}: ${abilityName}`.slice(0, MAX_API_ROLLED_BY) : base.rolledBy;
   let { formula } = base;
   if (advantage) {
@@ -172,21 +177,20 @@ export class DiceHost implements SessionHandler {
 
   /**
    * Rolls `formula` for `player` through Atlas, logged under their name and marked theirs, named after the ability of
-   * their sheet it was rolled from and with its side (`extras`); false when it went over their rolls a second or Atlas
+   * their sheet it was rolled from and with its side (`extras`); the roll, or null when it went over their rolls a second or Atlas
    * refused it.
    */
-  rollFor(player: SessionPlayer, formula: string, extras: SheetRollExtras = {}): boolean {
-    if (!this.limit.allow(player.playerId, Date.now())) return false;
+  rollFor(player: SessionPlayer, formula: string, extras: SheetRollExtras = {}): DiceRollResult | null {
+    if (!this.limit.allow(player.playerId, Date.now())) return null;
     const label = player.name.slice(0, MAX_ROLLED_BY);
     this.rolling = { playerId: player.playerId, name: label };
     try {
       // The map of the player's own scene: what they see, live or parked; none while they have no scene.
-      this.options.roll({ formula, mapPath: this.options.projection.slotOf(player.playerId)?.mapPath || null, rolledBy: label, ...extras });
-      return true;
+      return this.options.roll({ formula, mapPath: this.options.projection.slotOf(player.playerId)?.mapPath || null, rolledBy: label, ...extras });
     } catch (error) {
       // Atlas refuses a formula it cannot roll by throwing; one player's roll must not stop the session's other messages.
       console.warn('[Atlas VTT Connect] A player roll was ignored:', error);
-      return false;
+      return null;
     } finally {
       this.rolling = null;
     }
