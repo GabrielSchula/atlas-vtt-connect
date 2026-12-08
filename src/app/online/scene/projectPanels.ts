@@ -86,7 +86,7 @@ type InitiativeState = Pick<SceneSnapshot, 'initiative' | 'initiativeTrackerOpen
 };
 
 /** What Atlas's player window calls a combatant whose nameplate players do not see (`token.unknownCreature`). */
-export const UNKNOWN_CREATURE = 'Unknown Creature';
+export const UNKNOWN_CREATURE = 'Criatura desconhecida';
 
 /**
  * Whether players see a token's nameplate, as Atlas's player window decides it (`qle`): the GM shows players

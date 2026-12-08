@@ -5,12 +5,12 @@ import { showConfirmNotice } from './confirmNotice';
 export function showDoorRequestNotice(question: DoorAsk, answer: (allow: boolean) => void): { hide(): void } {
   return showConfirmNotice({
     text: (line) => {
-      line.appendText(`${question.player} wants to ${question.opening ? 'open' : 'close'} a door.`);
+      line.appendText(`${question.player} quer ${question.opening ? 'abrir' : 'fechar'} uma porta.`);
     },
-    warning: question.locked ? 'The door is locked: Allow unlocks it.' : null,
+    warning: question.locked ? 'A porta está trancada: Permitir destranca.' : null,
     answers: [
-      { label: 'Allow', cta: true, run: () => answer(true) },
-      { label: 'Deny', run: () => answer(false) },
+      { label: 'Permitir', cta: true, run: () => answer(true) },
+      { label: 'Negar', run: () => answer(false) },
     ],
   });
 }
