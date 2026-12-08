@@ -84,13 +84,22 @@ export interface StatblockSource {
   card?(token: Character): SheetCard | null | undefined;
   /** Calls `listener` when stat blocks may read differently; returns the stop. */
   onChange(listener: () => void): () => void;
+  /** The frontmatter of the note the token links; null where there is none. */
+  frontmatter?(token: Character): Record<string, unknown> | null;
+  /** Changes that note's frontmatter; `change` returns false to leave it. False when it could not be written. */
+  editFrontmatter?(token: Character, change: (frontmatter: Record<string, unknown>) => boolean): Promise<boolean>;
+}
+
+/** Sets a token's current hit points in a view: a stock Atlas's scene store (`stockTokenHp.ts`). */
+export interface TokenHpSetter {
+  set(viewId: string, tokenId: string, current: number): boolean;
 }
 
 /**
  * Players' own sheets over Atlas's rules (the resources of each map's collection) and the stat blocks tokens link;
  * without a stat block source they carry numbers only.
  */
-export function sheetHostPart(atlas: Pick<AtlasExtension, 'rules'>, statblocks: StatblockSource | null): NonNullable<OptionalParts['sheets']> {
+export function sheetHostPart(atlas: Pick<AtlasExtension, 'rules'>, statblocks: StatblockSource | null, hp: TokenHpSetter | null = null): NonNullable<OptionalParts['sheets']> {
   return ({ session, projection, control, rollFor }) => new SheetHost({
     session, projection, control,
     resources: (mapPath) => atlas.rules.forMap(mapPath).resources,
@@ -98,6 +107,11 @@ export function sheetHostPart(atlas: Pick<AtlasExtension, 'rules'>, statblocks: 
     ...(statblocks?.card ? { readCard: (token: Character) => statblocks.card?.(token) ?? null } : {}),
     ...(statblocks ? { onStatblocksChanged: (listener: () => void) => statblocks.onChange(listener) } : {}),
     ...(rollFor ? { rollFor } : {}),
+    ...(statblocks?.frontmatter && statblocks.editFrontmatter ? {
+      readPlay: (token: Character) => statblocks.frontmatter?.(token) ?? null,
+      editPlay: (token: Character, change: (frontmatter: Record<string, unknown>) => boolean) => statblocks.editFrontmatter?.(token, change) ?? Promise.resolve(false),
+    } : {}),
+    ...(hp ? { setHp: (viewId: string, tokenId: string, current: number) => hp.set(viewId, tokenId, current) } : {}),
   });
 }
 

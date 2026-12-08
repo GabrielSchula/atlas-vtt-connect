@@ -24,6 +24,7 @@ import type { SheetRollExtras } from './DiceHost';
 import { combinedSide, writtenSide } from '../../../../packages/atlas-shared/src/index';
 import { buildPlayerSheet } from '../../../../packages/atlas-host/src/sheets/templateSheets';
 import { cardRollFormula, type SheetCard } from '../../../../packages/atlas-host/src/sheets/sheetCards';
+import { applySheetEdit, PLAY_LIMITS, readPlayState, tokenHp, type SheetEdit } from '../../../../packages/atlas-host/src/sheets/playSheet';
 
 /** A sheets message stays under this, well inside a control message, with room for the envelope. */
 const SHEETS_BUDGET_BYTES = Math.floor(MAX_CONTROL_MESSAGE_BYTES * 0.75);
@@ -44,6 +45,12 @@ export interface SheetHostOptions {
   onStatblocksChanged?(listener: () => void): () => void;
   /** Rolls a formula as the player's roll, named after the ability it was rolled from and with its side; false when refused. Without it sheets offer no rolls. */
   rollFor?(player: SessionPlayer, formula: string, extras?: SheetRollExtras): boolean;
+  /** The frontmatter of the note the token links, for the playing part of its sheet (`playSheet.ts`); null where there is none. */
+  readPlay?(token: Character): Record<string, unknown> | null;
+  /** Changes that frontmatter through Obsidian (`processFrontMatter`); `change` returns false to leave it as it is. */
+  editPlay?(token: Character, change: (frontmatter: Record<string, unknown>) => boolean): Promise<boolean>;
+  /** Sets a token's current hit points in the GM's view; false when the view or the token is gone. */
+  setHp?(viewId: string, tokenId: string, current: number): boolean;
   now?: () => number;
 }
 
@@ -114,6 +121,9 @@ export class SheetHost implements SessionHandler {
   private readonly sent = new Map<string, string>();
   private readonly cache = new Map<string, { at: number; sheet: PlayerSheet | null }>();
   private readonly limit = new RateLimit(SHEET_LIMITS.rollsPerSecond);
+  private readonly editLimit = new RateLimit(PLAY_LIMITS.editsPerSecond);
+  /** Edits are written one after another, so two quick clicks never read the same note. */
+  private editing: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly options: SheetHostOptions) {}
 
@@ -149,6 +159,10 @@ export class SheetHost implements SessionHandler {
   }
 
   onMessage(player: SessionPlayer, message: ControlMessage): void {
+    if (message.type === 'sheet-edit') {
+      this.sheetEdit(player, message.tokenId, message.edit);
+      return;
+    }
     if (message.type !== 'sheet-roll' || !this.options.rollFor) return;
     if (!this.options.control.controls(player.playerId, message.tokenId) || !this.limit.allow(player.playerId, this.now())) return;
     const found = this.sheetRoll(player, message.tokenId, message.roll);
@@ -198,7 +212,56 @@ export class SheetHost implements SessionHandler {
   }
 
   playersChanged(players: readonly SessionPlayer[]): void {
-    this.limit.retain(new Set(players.map((player) => player.playerId)));
+    const known = new Set(players.map((player) => player.playerId));
+    this.limit.retain(known);
+    this.editLimit.retain(known);
+  }
+
+  /**
+   * A change to the playing part of a sheet: only of a token the player controls and their scene shows, checked against
+   * what the note and the token hold now. Hit points go to the token, the rest to the note.
+   */
+  private sheetEdit(player: SessionPlayer, tokenId: string, edit: SheetEdit): void {
+    const { control } = this.options;
+    const editPlay = this.options.editPlay ? this.options.editPlay.bind(this.options) : null;
+    const setHp = this.options.setHp ? this.options.setHp.bind(this.options) : null;
+    if (!editPlay || !control.controls(player.playerId, tokenId) || !this.editLimit.allow(player.playerId, this.now())) return;
+    const run = async (): Promise<void> => {
+      const scene = this.sceneOf(player.playerId);
+      const slot = this.options.projection.slotOf(player.playerId);
+      const token = scene?.snapshot.objects.tokens[tokenId];
+      if (!scene || !slot || !isCharacter(token) || !Object.hasOwn(scene.shown, tokenId)) return;
+      const hp = tokenHp(token);
+      if (edit.op === 'hp' && (!hp || !setHp)) return;
+      let nextHp: number | null = null;
+      const written = await editPlay(token, (frontmatter) => {
+        const result = applySheetEdit(frontmatter, edit, hp);
+        if (result === false) return false;
+        nextHp = result;
+        return true;
+      });
+      const hpChanged = written && nextHp !== null && hp !== null && nextHp !== hp.current && setHp?.(slot.tab.viewId, tokenId, nextHp) === true;
+      // A written note reaches the player when Obsidian has read it again (`onStatblocksChanged`), a token's hit points
+      // with the next projection; a refused edit puts their page back as it was now.
+      if (!written && !hpChanged) {
+        this.sent.delete(player.playerId);
+        this.sendIfChanged(player.playerId);
+      }
+    };
+    this.editing = this.editing.then(run).catch((error: unknown) => {
+      console.warn('[Atlas VTT Connect] Could not change a sheet for a player:', error);
+    });
+  }
+
+  private playOf(token: Character): TokenSheet['play'] | undefined {
+    if (!this.options.readPlay || !this.options.editPlay) return undefined;
+    try {
+      const frontmatter = this.options.readPlay(token);
+      return frontmatter ? readPlayState(frontmatter, tokenHp(token)) : undefined;
+    } catch (error) {
+      console.warn('[Atlas VTT Connect] Could not read the playing part of a sheet:', error);
+      return undefined;
+    }
   }
 
   private now(): number {
@@ -265,7 +328,8 @@ export class SheetHost implements SessionHandler {
       const token = scene.snapshot.objects.tokens[tokenId];
       if (!Object.hasOwn(scene.shown, tokenId) || !isCharacter(token)) continue;
       const card = this.cardOf(token);
-      entries.push({ tokenId, name: displayName(token), resources: resourcesOf(token, definitions), sheet: this.sheetOf(token), ...(card ? { card } : {}) });
+      const play = this.playOf(token);
+      entries.push({ tokenId, name: displayName(token), resources: resourcesOf(token, definitions), sheet: this.sheetOf(token), ...(card ? { card } : {}), ...(play ? { play } : {}) });
       if (entries.length >= SHEET_LIMITS.tokens) break;
     }
     return fitSheets(entries);

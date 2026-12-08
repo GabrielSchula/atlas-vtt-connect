@@ -796,3 +796,60 @@ button:disabled { opacity: 0.5; cursor: default; }
 .modifier-dialog-side[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
 .modifier-dialog-hint { margin: 0; color: var(--muted); font-size: 12px; }
 .modifier-dialog-foot { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* GabrielSchula's fork: the playing face of the sheet (`playView.mts`): Mesa beside Ficha, hit points with damage and
+   healing, uses as boxes to tick, coins, inventory, notes. Every change goes to the GM's Atlas, which writes it. */
+.sheet-faces { display: flex; gap: 4px; padding: 3px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
+.sheet-face { flex: 1; min-height: 30px; padding: 4px 10px; border-radius: 7px; background: transparent; color: var(--muted); font-weight: 600; }
+.sheet-face[aria-selected="true"] { background: var(--card); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18); }
+.play-sheet { display: grid; gap: 10px; }
+.play-section { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; }
+.play-title { margin: 0; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
+.play-row { display: flex; align-items: center; gap: 6px; }
+.play-label { flex: 1; color: var(--muted); font-size: 13px; }
+.play-number, .play-text {
+  min-height: 34px; box-sizing: border-box; padding: 4px 8px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--card); color: var(--text); font: inherit; font-size: 14px;
+}
+.play-number { width: 72px; text-align: center; font-variant-numeric: tabular-nums; }
+.play-text { flex: 1; min-width: 0; }
+.play-number:focus-visible, .play-text:focus-visible, .play-notes:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.play-button { min-height: 34px; padding: 4px 12px; border-radius: 8px; font-size: 13px; }
+.play-button.is-damage { background: #c2413b; }
+.play-button.is-heal { background: #2f8f5b; }
+.play-hp { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; }
+.play-hp-track { position: relative; height: 10px; overflow: hidden; border-radius: 5px; background: color-mix(in oklch, var(--text) 12%, transparent); }
+.play-hp-fill { position: absolute; inset: 0 auto 0 0; width: calc(var(--play-hp-share, 0) * 100%); border-radius: 5px; background: #2f8f5b; transition: width 200ms ease; }
+.play-hp-fill.is-low { background: #c2413b; }
+.play-hp-value { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.play-hp-temp { color: #3a7bd5; font-size: 13px; font-weight: 600; }
+.play-temp .play-number { width: 64px; }
+.play-use { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; }
+.play-use-name { overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.play-use-count { min-width: 32px; color: var(--muted); font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+.play-pips { display: flex; flex-wrap: wrap; gap: 4px; }
+.play-pip { width: 20px; height: 20px; min-height: 0; padding: 0; border: 2px solid var(--accent); border-radius: 5px; background: transparent; }
+.play-pip.is-spent { background: color-mix(in oklch, var(--muted) 45%, transparent); border-color: var(--muted); }
+.play-pip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.play-coins { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.play-coin { display: grid; gap: 2px; justify-items: center; }
+.play-coin-name { color: var(--muted); font-size: 11px; font-weight: 700; }
+.play-coin .play-number { width: 100%; }
+.play-items { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.play-item { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px; min-height: 34px; padding: 2px 0; border-bottom: 1px solid var(--border); }
+.play-item.is-empty .play-item-name { color: var(--muted); text-decoration: line-through; }
+.play-item-name { overflow: hidden; font-size: 13px; text-overflow: ellipsis; }
+.play-qty { display: flex; align-items: center; gap: 2px; }
+.play-qty-value { min-width: 26px; text-align: center; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.play-step, .play-remove { min-height: 26px; padding: 0 8px; border-radius: 6px; background: transparent; color: var(--text); border: 1px solid var(--border); font-weight: 600; }
+.play-remove { color: var(--muted); }
+.play-remove.is-confirm { color: #fff; background: #c2413b; border-color: #c2413b; font-size: 12px; }
+.play-empty { color: var(--muted); font-size: 13px; padding: 4px 0; }
+.play-add { margin-top: 4px; }
+.play-add .play-number { width: 56px; }
+.play-notes {
+  width: 100%; box-sizing: border-box; min-height: 110px; resize: vertical; padding: 8px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--card); color: var(--text); font: inherit; font-size: 13px; line-height: 1.45;
+}
+.play-notes-row { justify-content: flex-end; }
+.play-status { flex: 1; color: var(--muted); font-size: 12px; }

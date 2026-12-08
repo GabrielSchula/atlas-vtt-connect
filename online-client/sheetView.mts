@@ -11,6 +11,8 @@ import { toolIconUrl, type ToolIconName } from '../src/app/online/page/toolIcons
 import { iconElement } from './icons.mts';
 import { renderCard } from './cardView.mts';
 import { askModifier, wantsModifier } from './modifierDialog.mts';
+import { playContent } from './playView.mts';
+import type { SheetEdit } from '../packages/atlas-host/src/sheets/playSheet';
 
 export interface SheetViewOptions {
   panel: HTMLElement;
@@ -22,6 +24,8 @@ export interface SheetViewOptions {
   toggleButton: HTMLButtonElement;
   /** Asks the GM to roll on the sheet of `tokenId`; false when it could not be sent. */
   onRoll(tokenId: string, roll: SheetRollRef): boolean;
+  /** Asks the GM to change the playing part of the sheet of `tokenId`; without it the Mesa tab is not offered. */
+  onEdit?(tokenId: string, edit: SheetEdit): boolean;
   /** Whether this drawer's surface has the keyboard: inside Obsidian other panes' Escape must not close it. */
   active?: () => boolean;
   doc?: Document;
@@ -53,6 +57,10 @@ const formatNumber = (value: number): string => (Number.isInteger(value) ? Strin
 export class SheetView {
   private entries: readonly TokenSheet[] = [];
   private picked: string | null = null;
+  /** Which face of the sheet shows: Atlas's card (Ficha) or what the player keeps up at the table (Mesa). */
+  private face: 'sheet' | 'play' = 'play';
+  /** A sheet arrived while the player was typing in it: drawn once they leave the field. */
+  private renderLater = false;
   private open = false;
   private readonly listeners = new AbortController();
   /** The right-click menu of a roll, while it is open. */
@@ -76,6 +84,15 @@ export class SheetView {
       if (this.menu && !this.menu.element.contains(event.target as Node)) this.closeMenu(false);
     }, { capture: true, signal });
     options.panel.addEventListener('scroll', () => this.closeMenu(false), { capture: true, passive: true, signal });
+    options.body.addEventListener('focusout', () => {
+      if (!this.renderLater) return;
+      // After the field's own change or blur has sent what was typed.
+      window.setTimeout(() => {
+        if (!this.renderLater || this.typing()) return;
+        this.renderLater = false;
+        this.render();
+      }, 0);
+    }, { signal });
   }
 
   /** The player's sheets now (`token-sheets`); none hides the button and closes the drawer. */
@@ -84,7 +101,14 @@ export class SheetView {
     if (!entries.some((entry) => entry.tokenId === this.picked)) this.picked = entries[0]?.tokenId ?? null;
     this.options.toggleButton.hidden = entries.length === 0;
     if (entries.length === 0 && this.open) this.setOpen(false);
-    this.render();
+    if (this.typing()) this.renderLater = true;
+    else this.render();
+  }
+
+  /** Whether the player is typing in a field of the sheet. */
+  private typing(): boolean {
+    const active = this.options.body.ownerDocument.activeElement;
+    return active instanceof HTMLElement && this.options.body.contains(active) && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA');
   }
 
   setOpen(open: boolean): void {
@@ -209,7 +233,28 @@ export class SheetView {
       tabs.append(tab);
     }
     const entry = this.entries.find((candidate) => candidate.tokenId === this.picked);
-    body.replaceChildren(...(entry ? sheetContent(
+    const onEdit = this.options.onEdit ? (tokenId: string, edit: SheetEdit): boolean => this.options.onEdit?.(tokenId, edit) ?? false : null;
+    if (entry?.play && onEdit) {
+      const faces = this.el('div', 'sheet-faces');
+      faces.setAttribute('role', 'tablist');
+      for (const [face, label] of [['play', 'Mesa'], ['sheet', 'Ficha']] as const) {
+        const tab = this.el('button', 'sheet-face', label);
+        tab.type = 'button';
+        tab.setAttribute('role', 'tab');
+        tab.setAttribute('aria-selected', String(this.face === face));
+        tab.addEventListener('click', () => {
+          this.face = face;
+          this.render();
+        });
+        faces.append(tab);
+      }
+      if (this.face === 'play') {
+        body.replaceChildren(faces, playContent(entry.tokenId, entry.play, body.ownerDocument, (edit) => onEdit(entry.tokenId, edit)));
+        return;
+      }
+      body.replaceChildren(faces);
+    } else body.replaceChildren();
+    body.append(...(entry ? sheetContent(
       entry,
       body.ownerDocument,
       (roll, label, title, advantage) => this.rollButton(entry.tokenId, roll, label, title, advantage),

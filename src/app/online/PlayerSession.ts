@@ -3,6 +3,7 @@
  * the player list, and reconnect after a drop. Shared with the web player page,
  * so it imports nothing from Obsidian.
  */
+import type { SheetEdit } from '../../../packages/atlas-host/src/sheets/playSheet';
 import type { DiceSelection } from '@atlas-vtt/shared/rules';
 import { decodeControl, encodeControl, type DeviceProof, type PresencePlayer, type TableProof } from './protocol';
 import { PlayerSceneInbox } from './playerSessionScene';
@@ -264,6 +265,13 @@ export class PlayerSession {
   sendSheetRoll(tokenId: string, roll: SheetRollRef): boolean {
     if (this.finished || this.state.status !== 'admitted' || !this.link) return false;
     this.link.send('control', encodeControl({ v: 1, type: 'sheet-roll', tokenId, roll }));
+    return true;
+  }
+
+  /** Asks the GM to change the playing part of the player's own sheet (`playSheet.ts`); false when it cannot go. */
+  sendSheetEdit(tokenId: string, edit: SheetEdit): boolean {
+    if (this.finished || this.state.status !== 'admitted' || !this.link) return false;
+    this.link.send('control', encodeControl({ v: 1, type: 'sheet-edit', tokenId, edit }));
     return true;
   }
 

@@ -9,7 +9,7 @@ import type { DoorToggle } from '../tools/DoorRequests';
 import type { ProjectedMovement } from '../scene/projectForPlayers';
 import { handouts } from '../handouts';
 import { createTabScenes } from './tabScenes';
-import { diceHostPart, gmRollsShared, laserRelayPart, movesOnTurn, offeredRulesOf, pingRelayPart, sheetHostPart, measureHostPart, doorRequestsPart, tokenControlPart, type StatblockSource } from './toolParts';
+import { diceHostPart, gmRollsShared, laserRelayPart, movesOnTurn, offeredRulesOf, pingRelayPart, sheetHostPart, measureHostPart, doorRequestsPart, tokenControlPart, type StatblockSource, type TokenHpSetter } from './toolParts';
 
 type SessionAtlas = Pick<AtlasExtension, 'presentation' | 'views' | 'rules' | 'settings' | 'on'>;
 
@@ -83,7 +83,7 @@ export function sessionDeps(atlas: SessionAtlas, { dice, lasers, lighting, token
     },
     ...(diceLooks ? { diceLook: diceLooks } : {}),
     ...(tokens ? { tokenControl: tokenControlPart(tokens, () => movesOnTurn(atlas.settings), (p) => atlas.rules.forMap(p).resources) } : {}),
-    ...(tokens ? { sheets: sheetHostPart(atlas, statblocks ?? null) } : {}),
+    ...(tokens ? { sheets: sheetHostPart(atlas, statblocks ?? null, (atlas as { tokenHp?: TokenHpSetter }).tokenHp ?? null) } : {}),
     // Players' physical rolls are judged by the rules the board offer tells them.
     ...(dice ? { dice: diceHostPart(dice, diceRules, () => gmRollsShared(atlas.settings)), diceRules } : {}),
     ...(lasers ? { laser: laserRelayPart(lasers, atlas.settings) } : {}),

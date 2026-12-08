@@ -3,7 +3,7 @@
  * with Tabletop), and each note's card as Atlas draws it (`statblockCards.ts`): what players see where their page can
  * show it, unless its template hides fields from players.
  */
-import type { App, EventRef } from 'obsidian';
+import { TFile, type App, type EventRef } from 'obsidian';
 import type { Character } from '@atlas-vtt/api-types';
 import type { StatblockSource } from '../app/online/atlas/toolParts';
 import { linkedCreatures, notePath } from '../../packages/atlas-host/src/sheets/linkedCreature';
@@ -39,6 +39,20 @@ export function obsidianStatblocks(app: App): StatblockSource {
       if (templated && (templated.template === undefined || templateHidesFields(templated.template))) return null;
       return cards.get(cardKey(path, art));
     },
+    frontmatter(token: Character): Record<string, unknown> | null {
+      const file = noteOf(app, token);
+      const frontmatter = file ? app.metadataCache.getFileCache(file)?.frontmatter : undefined;
+      return frontmatter ? { ...frontmatter } : null;
+    },
+    async editFrontmatter(token: Character, change: (frontmatter: Record<string, unknown>) => boolean): Promise<boolean> {
+      const file = noteOf(app, token);
+      if (!file) return false;
+      let changed = false;
+      await app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
+        changed = change(frontmatter);
+      });
+      return changed;
+    },
     onChange(listener: () => void): () => void {
       // Once a second at most: a note being typed in changes the cache on every keystroke.
       let timer: number | null = null;
@@ -71,4 +85,11 @@ export function obsidianStatblocks(app: App): StatblockSource {
       };
     },
   };
+}
+
+/** The markdown note a token links, as a file of the vault; null where it links none or the note is gone. */
+function noteOf(app: App, token: Character): TFile | null {
+  const path = typeof token.statblockPath === 'string' ? notePath(token.statblockPath) : '';
+  const file = path ? app.vault.getAbstractFileByPath(path) : null;
+  return file instanceof TFile && file.extension === 'md' ? file : null;
 }

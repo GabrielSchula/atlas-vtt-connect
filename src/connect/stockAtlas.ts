@@ -32,6 +32,7 @@ import { AtlasHost, loadDeferredLeaves, wakeAtlasForHosting } from '../../packag
 import { claimHostWhileHosting } from './hostClaim';
 import { stockLasersApi } from './stockLasers/stockLasers';
 import { stockDoorsApi } from './stockDoors';
+import { stockTokenHpApi } from './stockTokenHp';
 import { stockTokensApi } from './stockTokens/stockTokens';
 import { stockUi } from './stockUi/stockUi';
 import { withSettingsCompat } from './settingsCompat';
@@ -917,6 +918,8 @@ export function stockAtlasApi(app: App, atlasPlugin: StockPlugin): AtlasApi {
         }),
         // Players' door requests the GM allowed, turned through Atlas's own store. The extension API has no such namespace.
         doors: stockDoorsApi((viewId) => trackedView(app, viewId)),
+        // Players' hit points from the playing part of their sheet, which the GM's Atlas checked (`SheetHost`).
+        tokenHp: stockTokenHpApi((viewId) => trackedView(app, viewId)),
         tokens: stockTokensApi({
           view: (viewId) => trackedView(app, viewId),
           mapSize,

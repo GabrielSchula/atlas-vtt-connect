@@ -13,6 +13,7 @@
 
 import { writtenSide } from '../../../atlas-shared/src/app/tools/writtenAdvantage';
 import { CARD_LIMITS, isSheetCard, type SheetCard } from './sheetCards';
+import { isPlayState, type PlayState } from './playSheet';
 
 export const SHEET_LIMITS = {
   /** Tokens per player in one message. */
@@ -93,6 +94,8 @@ export interface TokenSheet {
   sheet: PlayerSheet | null;
   /** The stat block as Atlas draws it (`sheetCards.ts`), shown in place of `sheet` where a page can; absent where Atlas draws none. */
   card?: SheetCard;
+  /** What the player keeps up at the table (`playSheet.ts`): hit points, uses, coins, items, notes; absent where the token links no note. */
+  play?: PlayState;
 }
 
 /** A roll with advantage or disadvantage: Atlas's dice set rule for that side decides what it does (`diceAdvantage`). */
@@ -496,7 +499,8 @@ export function isTokenSheets(value: unknown): value is TokenSheet[] {
   return Array.isArray(value) && value.length <= SHEET_LIMITS.tokens && value.every((entry) => isObject(entry)
     && isText(entry.tokenId, 128) && entry.tokenId.length > 0 && isTextOrNull(entry.name, SHEET_LIMITS.name)
     && Array.isArray(entry.resources) && entry.resources.length <= SHEET_LIMITS.resources && entry.resources.every(isSheetResource)
-    && (entry.sheet === null || isPlayerSheet(entry.sheet)) && (entry.card === undefined || isSheetCard(entry.card)));
+    && (entry.sheet === null || isPlayerSheet(entry.sheet)) && (entry.card === undefined || isSheetCard(entry.card))
+    && (entry.play === undefined || isPlayState(entry.play)));
 }
 
 /** A resource colour as a sheet may carry it. */
