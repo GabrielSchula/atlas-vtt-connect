@@ -501,6 +501,7 @@ if (!target) {
       onTemplates: (sceneId, templates) => map.receiveTemplates(sceneId, templates),
       onSpells: (sceneId, spells, asks) => map.receiveSpells(sceneId, spells, asks),
       onAttackResult: (result) => strikes?.receive(result),
+      onStrikeFx: (sceneId, fx) => map.receiveStrikeFx(sceneId, fx),
       onSheets: (entries) => {
         sheets.receive(entries);
         actions.receive(entries);

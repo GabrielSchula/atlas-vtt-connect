@@ -56,6 +56,8 @@ export interface SheetHostOptions {
   setHp?(viewId: string, tokenId: string, current: number): boolean;
   /** A token's AC as the GM's rules read it now (its note's `ac`, adjusted by its conditions); null where it has none. Without it Strikes roll with no number to beat. */
   armorClass?(token: TokenEntity): number | null;
+  /** A player's Strike the GM's Atlas took: Combat+ plays its animation on the GM's map (fork, `pf2e-combat-ajustes`). */
+  onStrike?(strike: { viewId: string; mapPath: string; attackerId: string; targetId: string; name: string; text: string; ranged: boolean }): { blocked?: boolean } | void;
   /** Tells the GM how a player's Strike went. */
   notify?(text: string): void;
   /** Asks the GM whether to apply the damage a player rolled: in full, halved or not at all. */
@@ -278,6 +280,19 @@ export class SheetHost implements SessionHandler {
     const check = distance === null ? { ok: true as const, penalty: 0 } : rangeCheck(range, distance);
     if (!check.ok) return reply({ strike, target: targetShown, refused: 'range', ...(distance !== null ? { distance } : {}) });
 
+    // The blow is seen as it is struck: Combat+'s animation on the GM's map (whose PF2e plugin says when a wall is in
+    // the way: no line of effect, no attack), then the page's own on the players' maps.
+    let blocked = false;
+    try {
+      blocked = this.options.onStrike?.({
+        viewId: slot.tab.viewId, mapPath: slot.mapPath, attackerId: message.tokenId, targetId: message.target,
+        name: strike, text: textOf(entry?.desc), ranged: range.kind === 'ranged',
+      })?.blocked === true;
+    } catch (error) {
+      console.warn("[Atlas VTT Connect] Could not animate a player's Strike:", error);
+    }
+    if (blocked) return reply({ strike, target: targetShown, refused: 'blocked', ...(distance !== null ? { distance } : {}) });
+    this.strikeFx(slot.sceneId, message.tokenId, message.target, range.kind === 'ranged' ? 'ranged' : 'melee');
     const ac = this.armorClassOf(target);
     const side = combinedSide(withoutWrittenSide(attackWritten).written, message.side ?? null);
     let formula = withPart(attackFormula(withoutWrittenSide(attackWritten).formula), -check.penalty, 'Distância');
@@ -333,6 +348,18 @@ export class SheetHost implements SessionHandler {
       this.options.setHp?.(pending.viewId, pending.targetId, Math.max(0, hp.current - dealt));
     };
     if (this.options.askDamage) this.options.askDamage({ player: player.name, strike: pending.strike, target: pending.targetName, amount, crit: pending.crit }, answer);
+  }
+
+  /** A Strike's animation to every player of the scene who sees both tokens, where they see them. */
+  private strikeFx(sceneId: string, from: string, to: string, kind: 'melee' | 'ranged'): void {
+    const { projection, session } = this.options;
+    for (const playerId of projection.audience(sceneId)) {
+      const sent = projection.slotOf(playerId)?.lastSent;
+      const a = sent && Object.hasOwn(sent.tokens, from) ? sent.tokens[from] : undefined;
+      const b = sent && Object.hasOwn(sent.tokens, to) ? sent.tokens[to] : undefined;
+      if (!sent || !a || !b) continue;
+      session.send(playerId, { v: 1, type: 'strike-fx', sceneId: sent.sceneId, from: { x: a.x, y: a.y }, to: { x: b.x, y: b.y }, kind, size: Math.max(1, b.size) * sent.map.cellSize });
+    }
   }
 
   private prunePending(): void {

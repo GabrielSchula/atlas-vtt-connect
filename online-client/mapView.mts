@@ -44,6 +44,7 @@ import { computeTokenPixelSize, computeTokenStrokeWidth, getTokenRingCenterRadiu
 import { nextTurnOf, turnNotice, turnOf } from '../src/app/online/view/turns';
 import { createPinsLayer, pinAt } from '../src/app/online/view/layers/pinsLayer';
 import { distanceBetweenTokens } from '../packages/atlas-shared/src/app/measure/tokenDistance';
+import { createStrikeFxLayer, type StrikeFx } from '../src/app/online/view/layers/strikeFxLayer';
 
 /** A press that moves further than this, in CSS pixels, pans or drags instead of selecting. */
 const CLICK_TOLERANCE = 5;
@@ -158,6 +159,8 @@ export class MapView {
   /** What the toolbar was last told. */
   private shownTool: ToolState = { tool: 'move', shape: 'line', templateShape: 'circle', ownTemplates: false, laserColor: '', laserSize: 16 };
   private readonly listeners = new AbortController();
+  /** Fork: Strikes' animations (`strike-fx`), over the scene. */
+  private readonly strikeFx = createStrikeFxLayer(() => performance.now(), () => this.renderer.invalidate());
   private resizeObserver: ResizeObserver | null = null;
   private watchedRatio: number | null = null;
   private unwatchRatio: (() => void) | null = null;
@@ -179,7 +182,7 @@ export class MapView {
       // The areas the GM's walls cut, under the fog (Atlas lays their bodies under its lighting); no cost while the scene tells no cut.
       bodies: createAreasLayer({ overlay: () => this.tools.overlay() }),
       // Read at draw time, once the tools exist.
-      overlays: [createPinsLayer(), createRangesLayer(), createToolsLayer({ overlay: () => this.tools.overlay(), isAnimating: () => this.tools.isAnimating() })],
+      overlays: [createPinsLayer(), createRangesLayer(), createToolsLayer({ overlay: () => this.tools.overlay(), isAnimating: () => this.tools.isAnimating() }), this.strikeFx],
       requestFrame: (draw) => frames.request(draw),
       cancelFrame: (handle) => frames.cancel(handle),
       isHidden: options.isHidden ?? ((): boolean => document.hidden),
@@ -256,6 +259,12 @@ export class MapView {
     if (!this.targeting) return;
     this.targeting = null;
     this.options.canvas.classList.remove('is-targeting');
+  }
+
+  /** Plays a Strike's animation (fork, `strike-fx`) when it is of this scene. */
+  receiveStrikeFx(sceneId: string, fx: StrikeFx): void {
+    if (this.scene?.sceneId !== sceneId) return;
+    this.strikeFx.play(fx);
   }
 
   /** A token's name as this player's scene shows it. */

@@ -82,7 +82,7 @@ export interface CardRollRef {
   text: string;
 }
 
-export type AttackRefusal = 'target' | 'range' | 'roll' | 'busy';
+export type AttackRefusal = 'target' | 'range' | 'blocked' | 'roll' | 'busy';
 
 export interface AttackResult {
   attackId: string;
@@ -114,7 +114,7 @@ export function isCardRollRef(value: unknown): value is CardRollRef {
 
 export function isAttackResult(value: unknown): value is AttackResult {
   if (!isObject(value) || !isId(value.attackId) || !isText(value.tokenId, 128) || !isText(value.strike, STRIKE_LIMITS.name) || !isText(value.target, STRIKE_LIMITS.name)) return false;
-  if (value.refused !== undefined && !['target', 'range', 'roll', 'busy'].includes(value.refused as string)) return false;
+  if (value.refused !== undefined && !['target', 'range', 'blocked', 'roll', 'busy'].includes(value.refused as string)) return false;
   if (value.degree !== undefined && !isInt(value.degree, 0, 3)) return false;
   if (value.distance !== undefined && !(typeof value.distance === 'number' && Number.isFinite(value.distance) && value.distance >= 0)) return false;
   if (value.penalty !== undefined && !isInt(value.penalty, 0, 20)) return false;

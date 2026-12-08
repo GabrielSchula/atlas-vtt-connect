@@ -13,6 +13,11 @@ import { isBoardCamera, isBoardCutscene, isBoardExtras, isBoardPart, isCutsceneK
 import { isSheetEdit, type SheetEdit } from '../../../packages/atlas-host/src/sheets/playSheet';
 import { isAttackId, isAttackResult, isCardRollRef, type AttackResult, type CardRollRef } from '../../../packages/atlas-host/src/sheets/strikes';
 
+/** A point of a Strike's animation: finite world coordinates. */
+const isFxPoint = (value: unknown): boolean => typeof value === 'object' && value !== null
+  && Number.isFinite((value as { x?: unknown }).x) && Number.isFinite((value as { y?: unknown }).y)
+  && Math.abs((value as { x: number }).x) < 1e9 && Math.abs((value as { y: number }).y) < 1e9;
+
 /** A player's own modifier on a roll: absent, or a whole number from −50 to +50 but 0 (`modifierDialog.mts`). */
 const isModifier = (value: unknown): boolean => value === undefined || (typeof value === 'number' && Number.isInteger(value) && value !== 0 && Math.abs(value) <= 50);
 import { ADVANTAGE_SIDES, isSheetRollRef, isTokenSheets, type AdvantageSide, type SheetRollRef, type TokenSheet } from '../../../packages/atlas-host/src/sheets/sheets';
@@ -140,6 +145,8 @@ export type ControlMessage =
   | { v: 1; type: 'sheet-damage'; attackId: string; bonus?: number }
   /** GM to one player (fork): how their Strike went. */
   | { v: 1; type: 'attack-result'; result: AttackResult }
+  /** GM to the players of a scene (fork): a Strike's animation from one token they see to another. */
+  | { v: 1; type: 'strike-fx'; sceneId: string; from: ScenePoint; to: ScenePoint; kind: 'melee' | 'ranged'; size: number }
   /** Player to GM: asks to open or close one of the doors of `sceneId` they were sent, by its opening. The GM allows or denies it. */
   | { v: 1; type: 'door-request'; sceneId: string; x1: number; y1: number; x2: number; y2: number }
   /** A ping at a world point of `sceneId`. Players send it without `from`; the GM relays it with `from` and the colour. */
@@ -271,6 +278,8 @@ const VALIDATORS: Record<ControlMessage['type'], (m: Fields) => boolean> = {
     && isSceneId(m.target) && isModifier(m.bonus) && (m.side === undefined || (ADVANTAGE_SIDES as readonly unknown[]).includes(m.side)),
   'sheet-damage': (m) => isAttackId(m.attackId) && isModifier(m.bonus),
   'attack-result': (m) => isAttackResult(m.result),
+  'strike-fx': (m) => isSceneId(m.sceneId) && isFxPoint(m.from) && isFxPoint(m.to) && (m.kind === 'melee' || m.kind === 'ranged')
+    && typeof m.size === 'number' && Number.isFinite(m.size) && m.size > 0 && m.size < 100_000,
   'map-template': (m) => isSceneId(m.sceneId) && [m.add, m.remove, m.clear].filter((part) => part !== undefined).length === 1
     && (m.add === undefined || (typeof m.add === 'object' && m.add !== null && isTemplateDraft(m.add)))
     && (m.remove === undefined || isTemplateId(m.remove)) && (m.clear === undefined || m.clear === true),

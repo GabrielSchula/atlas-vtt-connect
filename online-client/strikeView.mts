@@ -3,12 +3,13 @@
  * Era das Cinzas (PF2e), GabrielSchula's fork: a Golpe aimed at a token. The Ações menu hands over a Strike
  * (`actionsView.mts`); a panel over the map says to click the target, with the token under the pointer, how far it is
  * and whether the Strike reaches it (its range from the Golpe's words, measured as the GM's rules measure). A click
- * on a token in reach asks the GM (`sheet-attack`), whose Atlas checks it all again and rolls the attack against the
- * target's AC; the panel then tells the degree of success and, on a hit, offers the damage roll (doubled on a
- * critical hit), which the player rolls themselves (`sheet-damage`; Ctrl: a modifier). Escape or Cancelar give up;
- * Sem alvo rolls the attack as before. Text only, never markup.
+ * on a token in reach asks the GM (`sheet-attack`), whose Atlas checks it all again, plays the Strike's animation and
+ * rolls the attack against the target's AC. The panel then goes: the dice, and the roll's name ("…: Sucesso"), tell
+ * how it went. On a hit, once the dice have landed, it offers the damage roll (doubled on a critical hit), which the
+ * player rolls themselves (`sheet-damage`; Ctrl: a modifier); a refusal (out of reach) says why. Escape or Cancelar
+ * give up; Sem alvo rolls the attack as before. Text only, never markup.
  */
-import { DEGREE_NAMES, rangeCheck, rangeText, strikeRange, type AttackResult, type StrikeRange } from '../packages/atlas-host/src/sheets/strikes';
+import { rangeCheck, rangeText, strikeRange, type AttackResult, type StrikeRange } from '../packages/atlas-host/src/sheets/strikes';
 import type { AdvantageSide, SheetRollRef } from '../packages/atlas-host/src/sheets/sheets';
 import type { StrikeAsk } from './actionsView.mts';
 import type { TargetRequest } from './mapView.mts';
@@ -30,15 +31,19 @@ export interface StrikeViewOptions {
 const REFUSALS: Record<NonNullable<AttackResult['refused']>, string> = {
   target: 'O mestre não aceitou esse alvo.',
   range: 'Fora do alcance.',
+  blocked: 'Sem linha de efeito: uma parede está no caminho.',
   roll: 'O mestre não conseguiu rolar esse Golpe.',
   busy: 'Calma: um ataque de cada vez.',
 };
-/** How long a result without damage stays. */
-const RESULT_MS = 12_000;
+/** How long a refusal stays. */
+const REFUSAL_MS = 6000;
+/** The damage button waits for the attack's dice to land (Atlas's throw takes about two seconds). */
+const DICE_MS = 2600;
 
 type Phase =
   | { kind: 'idle' }
   | { kind: 'aiming'; ask: StrikeAsk; range: StrikeRange; hover: string | null; warning: string | null }
+  /** Asked for: the panel is gone, the dice tell how it went. */
   | { kind: 'rolling'; ask: StrikeAsk; attackId: string; target: string }
   | { kind: 'result'; ask: StrikeAsk; result: AttackResult };
 
@@ -77,9 +82,25 @@ export class StrikeView {
   /** How a Strike of this page went (`attack-result`). */
   receive(result: AttackResult): void {
     if (this.phase.kind !== 'rolling' || this.phase.attackId !== result.attackId) return;
-    this.phase = { kind: 'result', ask: this.phase.ask, result };
-    this.render();
-    if (!result.damage) this.closeLater(RESULT_MS);
+    const { ask } = this.phase;
+    if (this.timer !== null) window.clearTimeout(this.timer);
+    this.timer = null;
+    // A miss needs nothing here: the dice and the roll's name ("…: Falha") tell it.
+    if (!result.refused && !result.damage) {
+      this.close();
+      return;
+    }
+    const show = (): void => {
+      this.phase = { kind: 'result', ask, result };
+      this.render();
+      if (result.refused) this.closeLater(REFUSAL_MS);
+    };
+    // A refusal rolled nothing: at once. A hit: once its dice have landed.
+    if (result.refused) show();
+    else this.timer = window.setTimeout(() => {
+      this.timer = null;
+      show();
+    }, DICE_MS);
   }
 
   dispose(): void {
@@ -118,8 +139,9 @@ export class StrikeView {
       return;
     }
     this.phase = { kind: 'rolling', ask, attackId, target: this.options.nameOf(tokenId) ?? 'alvo' };
+    this.options.map.cancelTarget();
     this.render();
-    // An answer that never comes leaves nothing on the map.
+    // An answer that never comes leaves nothing waiting.
     this.closeLater(15_000);
   }
 
@@ -156,9 +178,9 @@ export class StrikeView {
       return element;
     };
     const phase = this.phase;
-    panel.hidden = phase.kind === 'idle';
+    panel.hidden = phase.kind === 'idle' || phase.kind === 'rolling';
     panel.dataset.phase = phase.kind;
-    if (phase.kind === 'idle') {
+    if (phase.kind === 'idle' || phase.kind === 'rolling') {
       panel.replaceChildren();
       return;
     }
@@ -196,21 +218,13 @@ export class StrikeView {
         button('Cancelar', 'strike-button is-quiet', () => this.close()),
       );
       parts.push(line, actions);
-    } else if (phase.kind === 'rolling') {
-      parts.push(el('p', 'strike-line', `→ ${phase.target}: rolando…`));
     } else {
       const { result } = phase;
       head.append(el('span', 'strike-target', `→ ${result.target}`));
       if (result.refused) {
         const text = result.refused === 'range' && result.distance !== undefined ? `Fora do alcance (${result.distance} ft).` : REFUSALS[result.refused];
         parts.push(el('p', 'strike-line is-warning', text));
-      } else {
-        const degree = result.degree;
-        const verdict = el('p', `strike-verdict is-degree-${degree ?? 'unknown'}`, degree !== undefined ? DEGREE_NAMES[degree] : 'Rolado: o mestre diz se acertou');
-        parts.push(verdict);
-        const details = [result.distance !== undefined ? `${result.distance} ft` : '', result.penalty ? `−${result.penalty} distância` : ''].filter(Boolean);
-        if (details.length > 0) parts.push(el('p', 'strike-details', details.join(' · ')));
-      }
+      } else parts.push(el('p', 'strike-line', result.damage?.crit ? 'Crítico! Role o dano dobrado.' : 'Acertou! Role o dano.'));
       const actions = el('div', 'strike-actions');
       const damage = result.damage;
       if (damage) {

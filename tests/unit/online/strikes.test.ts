@@ -49,7 +49,7 @@ const CARD: SheetCard = {
   rolls: [{ formula: '1d20+9', text: '+9', label: 'Espada longa · 1 ação' }, { formula: '1d8+4', text: '1d8+4', label: 'Espada longa · 1 ação' }],
 } as unknown as SheetCard;
 
-function world(ogreAt = { x: 75, y: 25 }, d20 = 12) {
+function world(ogreAt = { x: 75, y: 25 }, d20 = 12, blocked = false) {
   const sent: Array<[string, ControlMessage]> = [];
   let handler: SessionHandler | null = null;
   const tokens: Record<string, unknown> = {
@@ -57,7 +57,8 @@ function world(ogreAt = { x: 75, y: 25 }, d20 = 12) {
     ogre: { id: 'ogre', kind: 'character', x: ogreAt.x, y: ogreAt.y, size: 1, name: 'Ogro', statblockPath: 'Ogro.md', resources: { hp: { current: 30, max: 30 } } },
   };
   const scene = {
-    tokens: { hero: { name: 'Durgan' }, ogre: { name: 'Ogro' } },
+    sceneId: 's1', map: { cellSize: 50 },
+    tokens: { hero: { name: 'Durgan', x: 25, y: 25, size: 1 }, ogre: { name: 'Ogro', x: ogreAt.x, y: ogreAt.y, size: 1 } },
     grid: { type: 'square', size: 50, offsetX: 0, offsetY: 0 },
     measurement: { mode: 'grid', unitType: 'ft', unitDistance: 5, ruleDistance: 5, diagonalRule: 'alternating', rangeBands: [], snapToGrid: true, coneAngle: 90 },
   };
@@ -90,6 +91,7 @@ function world(ogreAt = { x: 75, y: 25 }, d20 = 12) {
     editPlay: () => Promise.resolve(true),
     setHp,
     armorClass: () => 18,
+    onStrike: () => ({ blocked }),
     askDamage: (_question, answer) => { asked = answer; return { hide: () => undefined }; },
     rollFor,
   });
@@ -97,7 +99,8 @@ function world(ogreAt = { x: 75, y: 25 }, d20 = 12) {
   control.set('hero', 'p1', true);
   const send = (message: ControlMessage): void => handler?.onMessage?.(ANA, message);
   const results = () => sent.filter(([, m]) => m.type === 'attack-result').map(([, m]) => (m as Extract<ControlMessage, { type: 'attack-result' }>).result);
-  return { send, results, rolls, setHp, answer: (choice: 'full' | 'half' | 'none') => asked?.(choice) };
+  const fx = () => sent.filter(([, m]) => m.type === 'strike-fx').map(([, m]) => m);
+  return { send, results, fx, rolls, setHp, answer: (choice: 'full' | 'half' | 'none') => asked?.(choice) };
 }
 
 const ATTACK = { v: 1, type: 'sheet-attack', tokenId: 'hero', attackId: 'a1', attack: { index: 0, text: '+9' }, damage: { index: 1, text: '1d8+4' }, target: 'ogre' } as const;
@@ -108,6 +111,7 @@ describe('Strikes: the GM', () => {
     w.send({ ...ATTACK, bonus: -5 });
     expect(w.rolls).toEqual(['1d20+9 -5[Modificador]']);
     expect(w.results()).toEqual([{ attackId: 'a1', tokenId: 'hero', strike: 'Espada longa', target: 'Ogro', degree: 2, distance: 5, damage: { crit: false } }]);
+    expect(w.fx()).toEqual([{ v: 1, type: 'strike-fx', sceneId: 's1', from: { x: 25, y: 25 }, to: { x: 75, y: 25 }, kind: 'melee', size: 50 }]);
     w.send({ v: 1, type: 'sheet-damage', attackId: 'a1' });
     expect(w.rolls[1]).toBe('1d8+4');
     w.answer('half');
@@ -129,7 +133,16 @@ describe('Strikes: the GM', () => {
     const w = world({ x: 175, y: 25 });
     w.send(ATTACK);
     expect(w.rolls).toEqual([]);
+    expect(w.fx()).toEqual([]);
     expect(w.results()).toEqual([expect.objectContaining({ refused: 'range', distance: 15 })]);
+  });
+
+  it('refuses a Strike a wall stops, rolling nothing', () => {
+    const w = world(undefined, 12, true);
+    w.send(ATTACK);
+    expect(w.rolls).toEqual([]);
+    expect(w.fx()).toEqual([]);
+    expect(w.results()).toEqual([expect.objectContaining({ refused: 'blocked' })]);
   });
 
   it('offers no damage on a miss', () => {

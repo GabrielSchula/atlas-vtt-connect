@@ -27,6 +27,7 @@ import type { ArSurvey } from '../src/app/online/tools/arTable';
 import type { MeasureChoice } from '../src/app/online/view/tools/MeasureTool';
 import type { PlayerTool } from '../src/app/online/view/tools/PlayerTools';
 import type { MapView, TargetRequest, ToolState } from './mapView.mts';
+import type { StrikeFx } from '../src/app/online/view/layers/strikeFxLayer';
 
 /** The 2D map's Strike targeting, where the view is the 2D map. */
 const aims = (view: SceneViewport): Pick<MapView, 'pickTarget' | 'cancelTarget' | 'feetBetween'> | null =>
@@ -499,6 +500,7 @@ export class SceneSwitch implements SceneViewport {
   cancelTarget(): void { aims(this.view)?.cancelTarget(); }
   feetBetween(from: string, to: string): number | null { return aims(this.view)?.feetBetween(from, to) ?? null; }
   nameOf(tokenId: string): string | null { return this.scene?.tokens[tokenId]?.name ?? null; }
+  receiveStrikeFx(sceneId: string, fx: StrikeFx): void { if ('receiveStrikeFx' in this.view) (this.view as unknown as MapView).receiveStrikeFx(sceneId, fx); }
   setGmCamera(camera: SceneCamera | null): void { this.gmCamera = camera; this.view.setGmCamera(camera); }
   setControlled(tokenIds: readonly string[]): void {
     this.controlled = tokenIds;

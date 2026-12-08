@@ -5,6 +5,7 @@
  */
 import type { SheetEdit } from '../../../packages/atlas-host/src/sheets/playSheet';
 import type { AttackResult } from '../../../packages/atlas-host/src/sheets/strikes';
+import type { StrikeFx } from './view/layers/strikeFxLayer';
 import type { DiceSelection } from '@atlas-vtt/shared/rules';
 import { decodeControl, encodeControl, type ControlMessage, type DeviceProof, type PresencePlayer, type TableProof } from './protocol';
 import { PlayerSceneInbox } from './playerSessionScene';
@@ -88,6 +89,8 @@ export interface PlayerSessionOptions {
   onSheets?(entries: readonly TokenSheet[]): void;
   /** How one of this player's Strikes went (fork, `attack-result`). */
   onAttackResult?(result: AttackResult): void;
+  /** A Strike's animation on a scene (fork, `strike-fx`). */
+  onStrikeFx?(sceneId: string, fx: StrikeFx): void;
   /** Someone else's ping, for the scene `sceneId`. */
   onPing?(ping: PlayerPing): void;
   /**
@@ -446,6 +449,9 @@ export class PlayerSession {
         break;
       case 'attack-result':
         this.options.onAttackResult?.(message.result);
+        break;
+      case 'strike-fx':
+        this.options.onStrikeFx?.(message.sceneId, { from: message.from, to: message.to, kind: message.kind, size: message.size });
         break;
       case 'token-sheets':
         this.options.onSheets?.(message.entries);

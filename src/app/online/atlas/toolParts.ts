@@ -117,6 +117,13 @@ export function sheetHostPart(atlas: Pick<AtlasExtension, 'rules'>, statblocks: 
     ...(hp ? { setHp: (viewId: string, tokenId: string, current: number) => hp.set(viewId, tokenId, current) } : {}),
     ...(statblocks?.armorClass ? { armorClass: (token: TokenEntity) => statblocks.armorClass?.(token) ?? null } : {}),
     notify: showAttackNotice,
+    // Fork: Combat+ animates the Strike on the GM's map, through the vault's own plugin (`pf2e-combat-ajustes`) that listens for it.
+    // The listener may answer in the event's own detail (`blocked`: a wall stands between them).
+    onStrike: (strike) => {
+      const detail: typeof strike & { blocked?: boolean } = { ...strike };
+      window.dispatchEvent(new CustomEvent('atlas-connect:strike', { detail }));
+      return { blocked: detail.blocked === true };
+    },
     askDamage: showDamageNotice,
   });
 }
