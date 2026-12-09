@@ -39,5 +39,24 @@ export function stockTokenHpApi(view: (viewId: string) => HpView | null): TokenH
         return false;
       }
     },
+    condition(viewId, tokenId, slug, value): boolean {
+      const state = view(viewId)?.atlasStore.getState();
+      if (!state?.mapLoaded || state.isMapLoading || typeof state.updateToken !== 'function') return false;
+      const token = Object.hasOwn(state.objects.tokens, tokenId) ? state.objects.tokens[tokenId] : undefined;
+      if (!isObject(token) || !/^[a-z-]+$/.test(slug)) return false;
+      // Atlas's PF2e conditions: "pathfinder2e-<slug>", their values by that id.
+      const id = `pathfinder2e-${slug}`;
+      const conditions = Array.isArray(token.conditions) ? token.conditions.filter((each): each is string => typeof each === 'string') : [];
+      const values = isObject(token.conditionValues) ? { ...token.conditionValues } as Record<string, number> : {};
+      const changes: Rec = { conditions: conditions.includes(id) ? conditions : [...conditions, id] };
+      if (typeof value === 'number' && value > 0) changes.conditionValues = { ...values, [id]: Math.max(value, Number(values[id]) || 0) };
+      try {
+        state.updateToken(tokenId, changes);
+        return true;
+      } catch (error) {
+        console.warn("[Atlas VTT Connect] Could not give a token a condition:", error);
+        return false;
+      }
+    },
   };
 }

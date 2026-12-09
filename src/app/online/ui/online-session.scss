@@ -49,3 +49,14 @@
 .atlas-connect-request__actions { display: flex; align-items: center; gap: 8px; }
 .atlas-connect-request__mark { color: var(--text-muted); }
 .atlas-connect-request__warning { color: var(--text-warning); }
+
+// Fork: each target's save in the GM's notice (attackNotices.ts).
+.atlas-connect-save-rows {
+  margin: 0.4em 0 0;
+  padding-left: 1.2em;
+}
+
+.atlas-connect-save-note {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}

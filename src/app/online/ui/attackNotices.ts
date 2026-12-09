@@ -34,3 +34,58 @@ export function showDamageNotice(question: DamageAsk, answer: (choice: DamageCho
     ],
   });
 }
+
+export interface SaveAsk {
+  player: string;
+  ability: string;
+  /** "Reflexos básico CD 17". */
+  save: string;
+  targets: readonly string[];
+  /** The damage already rolled for the caster, when it deals any. */
+  damage: number | null;
+}
+
+/** "Aelar usou Sopro de Fogo (12 de dano): Reflexos básico CD 17 de Goblin, Warg", with Rolar salvamentos and Ignorar. */
+export function showSaveNotice(question: SaveAsk, answer: (roll: boolean) => void): { hide(): void } {
+  return showConfirmNotice({
+    text: (line) => {
+      line.appendText(`${question.player} usou ${question.ability}${question.damage !== null ? ` (${question.damage} de dano)` : ''}. `);
+      line.createEl('strong', { text: question.save });
+      line.appendText(` de ${question.targets.join(', ')}.`);
+    },
+    answers: [
+      { label: 'Rolar salvamentos', cta: true, run: () => answer(true) },
+      { label: 'Ignorar', run: () => answer(false) },
+    ],
+  });
+}
+
+export interface SaveOutcome {
+  target: string;
+  /** "Falha crítica (8)". */
+  outcome: string;
+  dealt: number;
+  /** Conditions given and what the GM applies by hand. */
+  notes: readonly string[];
+}
+
+/** Each target's save and its share of the damage, with Aplicar (each its own) and Ignorar. */
+export function showSaveDamageNotice(ability: string, rows: readonly SaveOutcome[], answer: (apply: boolean) => void): { hide(): void } {
+  const total = rows.reduce((sum, row) => sum + row.dealt, 0);
+  return showConfirmNotice({
+    text: (line) => {
+      line.createEl('strong', { text: `${ability}:` });
+      const list = line.createEl('ul', { cls: 'atlas-connect-save-rows' });
+      for (const row of rows) {
+        const item = list.createEl('li');
+        item.appendText(`${row.target}: ${row.outcome}`);
+        if (row.dealt > 0) item.appendText(` · ${row.dealt} de dano`);
+        for (const note of row.notes) item.createDiv({ cls: 'atlas-connect-save-note', text: note });
+      }
+    },
+    answers: total > 0 ? [
+      { label: 'Aplicar dano', cta: true, run: () => answer(true) },
+      { label: 'Ignorar dano', run: () => answer(false) },
+    ] : [{ label: 'Ok', cta: true, run: () => answer(false) }],
+  });
+}

@@ -10,7 +10,7 @@ import { SheetHost, type UseHookAnswer } from '../tools/SheetHost';
 import { PingRelay } from '../tools/PingRelay';
 import { MeasureHost } from '../tools/MeasureHost';
 import { DoorRequests, type DoorToggle } from '../tools/DoorRequests';
-import { showAttackNotice, showDamageNotice } from '../ui/attackNotices';
+import { showAttackNotice, showDamageNotice, showSaveDamageNotice, showSaveNotice } from '../ui/attackNotices';
 import { showDoorRequestNotice } from '../ui/doorRequestNotice';
 import type { StockMeasures } from '../../../connect/stockMeasures';
 import type { SheetCard } from '../../../../packages/atlas-host/src/sheets/sheetCards';
@@ -96,6 +96,8 @@ export interface StatblockSource {
 /** Sets a token's current hit points in a view: a stock Atlas's scene store (`stockTokenHp.ts`). */
 export interface TokenHpSetter {
   set(viewId: string, tokenId: string, current: number): boolean;
+  /** Fork: gives a token a PF2e condition of Atlas's system ("unconscious", "enfeebled" 1), kept at the higher value. */
+  condition?(viewId: string, tokenId: string, slug: string, value?: number): boolean;
 }
 
 /**
@@ -103,18 +105,20 @@ export interface TokenHpSetter {
  * without a stat block source they carry numbers only.
  */
 export function sheetHostPart(atlas: Pick<AtlasExtension, 'rules'>, statblocks: StatblockSource | null, hp: TokenHpSetter | null = null): NonNullable<OptionalParts['sheets']> {
-  return ({ session, projection, control, rollFor }) => new SheetHost({
+  return ({ session, projection, control, rollFor, rollAs }) => new SheetHost({
     session, projection, control,
     resources: (mapPath) => atlas.rules.forMap(mapPath).resources,
     readStatblock: (token) => statblocks?.read(token) ?? null,
     ...(statblocks?.card ? { readCard: (token: Character) => statblocks.card?.(token) ?? null } : {}),
     ...(statblocks ? { onStatblocksChanged: (listener: () => void) => statblocks.onChange(listener) } : {}),
     ...(rollFor ? { rollFor } : {}),
+    ...(rollAs ? { rollAs } : {}),
     ...(statblocks?.frontmatter && statblocks.editFrontmatter ? {
       readPlay: (token: Character) => statblocks.frontmatter?.(token) ?? null,
       editPlay: (token: Character, change: (frontmatter: Record<string, unknown>) => boolean) => statblocks.editFrontmatter?.(token, change) ?? Promise.resolve(false),
     } : {}),
     ...(hp ? { setHp: (viewId: string, tokenId: string, current: number) => hp.set(viewId, tokenId, current) } : {}),
+    ...(hp?.condition ? { addCondition: (viewId: string, tokenId: string, slug: string, value?: number) => hp.condition?.(viewId, tokenId, slug, value) ?? false } : {}),
     ...(statblocks?.armorClass ? { armorClass: (token: TokenEntity) => statblocks.armorClass?.(token) ?? null } : {}),
     notify: showAttackNotice,
     // Fork: Combat+ animates the Strike on the GM's map, through the vault's own plugin (`pf2e-combat-ajustes`) that listens for it.
@@ -125,6 +129,8 @@ export function sheetHostPart(atlas: Pick<AtlasExtension, 'rules'>, statblocks: 
       return { blocked: detail.blocked === true };
     },
     askDamage: showDamageNotice,
+    askSave: showSaveNotice,
+    askSaveDamage: showSaveDamageNotice,
     // Fork: a player's Usar / Conjurar, done by Combat+ through the same vault plugin; it answers a promise in `answer`.
     onUse: (use) => {
       const detail: typeof use & { answer?: unknown } = { ...use };

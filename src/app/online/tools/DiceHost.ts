@@ -210,6 +210,23 @@ export class DiceHost implements SessionHandler {
   }
 
   /**
+   * Fork: a roll the GM's Atlas makes for someone else in `player`'s scene (a target's save against their spell),
+   * logged under `label` (the target's name) and not counted against the player's rolls; the roll, or null.
+   */
+  rollAs(player: SessionPlayer, label: string, formula: string, extras: SheetRollExtras = {}): DiceRollResult | null {
+    const name = label.slice(0, MAX_ROLLED_BY) || 'Criatura';
+    this.rolling = { playerId: player.playerId, name };
+    try {
+      return this.options.roll({ formula, mapPath: this.options.projection.slotOf(player.playerId)?.mapPath || null, rolledBy: name, ...extras });
+    } catch (error) {
+      console.warn('[Atlas VTT Connect] A save roll was ignored:', error);
+      return null;
+    } finally {
+      this.rolling = null;
+    }
+  }
+
+  /**
    * Publishes a player's physical roll into Atlas's log, judged by the rules of the collection holding their scene's
    * map and named after them (and after the ability of their sheet it was thrown for, read from the GM's copy).
    */

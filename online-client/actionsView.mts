@@ -152,7 +152,15 @@ export class ActionsView {
           });
         } else name.disabled = true;
         const rolls = el('div', 'actions-rolls');
-        for (const roll of action.rolls) {
+        // Fork: a Golpe shows its attack and its damage only: what the rules add (precision, deadly, fatal) the GM's
+        // Atlas adds itself. One with no attack (a save spell, as Arco Elétrico) is used on the map, its damage rolled then.
+        const golpe = group.title === 'Golpes';
+        const hasAttack = action.rolls.some((each) => each.kind === 'attack');
+        const golpeUse = golpe && !hasAttack && this.options.onUse ? uses.get(plain(action.name)) : undefined;
+        const shown = golpe
+          ? golpeUse ? [] : [action.rolls.find((each) => each.kind === 'attack'), action.rolls.find((each) => each.kind === 'damage')].filter((each): each is NonNullable<typeof each> => each !== undefined)
+          : action.rolls;
+        for (const roll of shown) {
           const cardRoll = card.rolls[roll.index];
           if (!cardRoll) continue;
           const button = el('button', `actions-roll is-${roll.kind}`, roll.label);
@@ -194,7 +202,7 @@ export class ActionsView {
           });
           rolls.append(button);
         }
-        const use = group.title !== 'Golpes' && this.options.onUse ? uses.get(plain(action.name)) : undefined;
+        const use = golpeUse ?? (!golpe && this.options.onUse ? uses.get(plain(action.name)) : undefined);
         if (use) {
           const button = el('button', 'actions-roll is-use', use.ability ? 'Usar' : 'Conjurar');
           button.type = 'button';

@@ -104,7 +104,7 @@ function world(ogreAt = { x: 75, y: 25 }, d20 = 12, blocked = false, extras: Par
   control.set('hero', 'p1', true);
   const send = (message: ControlMessage): void => handler?.onMessage?.(ANA, message);
   const results = () => sent.filter(([, m]) => m.type === 'attack-result').map(([, m]) => (m as Extract<ControlMessage, { type: 'attack-result' }>).result);
-  return { sent, send, results, rolls, setHp, asked: () => asked !== null, answer: (choice: 'full' | 'half' | 'none') => asked?.(choice) };
+  return { sent, tokens, control, send, results, rolls, setHp, asked: () => asked !== null, answer: (choice: 'full' | 'half' | 'none') => asked?.(choice) };
 }
 
 const ATTACK = { v: 1, type: 'sheet-attack', tokenId: 'hero', attackId: 'a1', attack: { index: 0, text: '+9' }, damage: { index: 1, text: '1d8+4' }, target: 'ogre' } as const;
@@ -295,5 +295,69 @@ describe('Usar: the GM', () => {
   it('carries the messages', () => {
     expect(decodeControl(encodeControl({ v: 1, type: 'sheet-use', tokenId: 'hero', useId: 'u1', name: 'Sopro · 2 ações', step: 'cast', point: { x: 10, y: 20 } }))).toMatchObject({ kind: 'message' });
     expect(decodeControl(encodeControl({ v: 1, type: 'sheet-use', tokenId: 'hero', useId: 'u 1', name: 'x', step: 'cast' }))).not.toMatchObject({ kind: 'message' });
+  });
+});
+
+describe('Strikes: the damage the rules add', () => {
+  const NIX = {
+    attacks: [{ name: 'Espada longa · 1 ação', desc: 'Corpo a corpo. Alcance: 5 ft. Acuidade, mortal d8.' }],
+    features: [{ name: 'Ataque Furtivo 1d6', desc: '+1d6 de precisão contra desprevenido.' }],
+  };
+  const DAMAGE = { v: 1, type: 'sheet-roll', tokenId: 'hero', roll: { kind: 'card', index: 1, text: '1d8+4' } } as const;
+
+  it('adds Sneak Attack against an off-guard target, and deadly on a critical hit', () => {
+    const w = world(undefined, 12, false, { readPlay: () => NIX });
+    (w.tokens.ogre as { conditions?: string[] }).conditions = ['pathfinder2e-prone'];
+    w.send(ATTACK);
+    w.send(DAMAGE);
+    expect(w.rolls[1]).toBe('1d8+4+1d6');
+    const c = world(undefined, 20, false, { readPlay: () => NIX });
+    (c.tokens.ogre as { conditions?: string[] }).conditions = ['pathfinder2e-off-guard'];
+    c.send(ATTACK);
+    c.send(DAMAGE);
+    expect(c.rolls[1]).toBe('(1d8+4+1d6)*2+1d8');
+  });
+
+  it('adds it when a player\'s token flanks with the attacker, and not otherwise', () => {
+    const w = world(undefined, 12, false, { readPlay: () => NIX });
+    w.send(ATTACK);
+    w.send(DAMAGE);
+    expect(w.rolls[1]).toBe('1d8+4');
+    const f = world(undefined, 12, false, { readPlay: () => NIX });
+    f.tokens.ally = { id: 'ally', kind: 'character', x: 125, y: 25, size: 1, name: 'Durgan', resources: {} };
+    f.control.set('ally', 'p2', true);
+    f.send(ATTACK);
+    f.send(DAMAGE);
+    expect(f.rolls[1]).toBe('1d8+4+1d6');
+  });
+});
+
+describe('Usar: the saves', () => {
+  it('rolls the damage for the caster, the saves for the GM, and deals each target its share', async () => {
+    const card = { ...CARD, html: '<div class="atlas-sb-trait"><span class="sfx-sb-cast" data-spell="Sopro de Fogo"></span> Cone de 15 ft.</div>' } as SheetCard;
+    const saves: Array<{ label: string; formula: string; target?: number }> = [];
+    let rows: Array<{ target: string; outcome: string; dealt: number }> = [];
+    const conditions: string[] = [];
+    const w = world(undefined, 12, false, {
+      readCard: () => card,
+      readPlay: (token) => (token.name === 'Ogro' ? { saves: { Fortitude: 9, Reflexos: 4, Vontade: 2 } } : { spelldc: 17 }),
+      onUse: (use) => Promise.resolve(use.step === 'plan' ? { plan: { kind: 'aim', name: 'Sopro de Fogo', shape: 'cone', size: 15 } } : { done: true, caught: ['ogre', 'hero'] }),
+      rollAs: (_player, label, formula, extras) => {
+        saves.push({ label, formula, ...(extras?.target !== undefined ? { target: extras.target } : {}) });
+        return { id: 's', timestamp: 0, formula, rolls: [{ value: 9, max: 20 }], modifiers: 4, total: 13 } as DiceRollResult;
+      },
+      addCondition: (_view, tokenId, slug) => { conditions.push(`${tokenId}:${slug}`); return true; },
+      askSave: (_question, answer) => { answer(true); return { hide: () => undefined }; },
+      askSaveDamage: (_ability, given, answer) => { rows = given as typeof rows; answer(true); return { hide: () => undefined }; },
+    });
+    w.send({ v: 1, type: 'sheet-use', tokenId: 'hero', useId: 'u1', name: 'Sopro de Fogo', step: 'cast', point: { x: 100, y: 25 } });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The damage is the caster's roll; the caster is not among the targets.
+    expect(w.rolls).toEqual(['2d6']);
+    expect(saves).toEqual([{ label: 'Ogro', formula: '1d20+4', target: 17 }]);
+    // 13 against DC 17: a failure, the whole 10 of a basic save.
+    expect(rows).toEqual([expect.objectContaining({ target: 'Ogro', outcome: 'Falha (13)', dealt: 10 })]);
+    expect(w.setHp).toHaveBeenCalledWith('v1', 'ogre', 20);
+    expect(conditions).toEqual([]);
   });
 });
