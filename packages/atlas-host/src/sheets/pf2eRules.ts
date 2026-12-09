@@ -303,3 +303,58 @@ export function feintHolds(feint: Feint, now: TurnMark | null, mine: number, tim
   if (now.round === feint.at.round) return true;
   return now.round === feint.at.round + 1 && (mine < 0 || now.turn <= mine);
 }
+
+// ---------- monsters' abilities with a save (the GM's, through Combat+) ----------
+
+/** A monster's ability with a save: its rule and DC, and creatures it never affects (goblins and the goblin pox). */
+export interface MonsterSave { rule: SaveRule; dc: number; immune?: string[] }
+
+/**
+ * This adventure's monsters, as their statblocks have them (Era das Cinzas 1). An ability not here is read from its
+ * own words ("Reflexos básico CD 14", "1d4 de dano"), by `monsterSaveFromText`.
+ */
+export const MONSTER_SAVES: Readonly<Record<string, MonsterSave>> = {
+  'sopro toxico': {
+    dc: 18, rule: { save: 'fortitude', basic: false, conditions: { 1: [{ slug: 'sickened', value: 1, label: 'Enjoado 1' }], 0: [{ slug: 'sickened', value: 2, label: 'Enjoado 2' }] } },
+  },
+  'sopro reativo': {
+    dc: 18, rule: { save: 'fortitude', basic: false, conditions: { 1: [{ slug: 'sickened', value: 1, label: 'Enjoado 1' }], 0: [{ slug: 'sickened', value: 2, label: 'Enjoado 2' }] } },
+  },
+  'mordidas de enxame': {
+    dc: 14, rule: { save: 'reflex', basic: true, damage: '1d4', notes: { 1: 'Exposto ao Veneno de Enxame de Aranhas (Fortitude CD 14).', 0: 'Exposto ao Veneno de Enxame de Aranhas (Fortitude CD 14).' } },
+  },
+  // Exposição à varíola goblin (Fortitude CD 17): falha, estágio 1; falha crítica, estágio 2.
+  'cocar': {
+    dc: 17, immune: ['goblin'],
+    rule: {
+      save: 'fortitude', basic: false,
+      conditions: { 1: [{ slug: 'sickened', value: 1, label: 'Varíola goblin, estágio 1: Enjoado 1 (1 rodada)' }], 0: [{ slug: 'sickened', value: 1, label: 'Varíola goblin, estágio 2: Enjoado 1' }, { slug: 'slowed', value: 1, label: 'Lento 1 (1 rodada)' }] },
+    },
+  },
+};
+
+/** A monster's ability's save, from this adventure's table or its own words; null when it calls for none. */
+export function monsterSaveOf(name: string, text: string): MonsterSave | null {
+  const key = plain(name.split(' · ')[0]!).replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  if (Object.hasOwn(MONSTER_SAVES, key)) return MONSTER_SAVES[key]!;
+  return monsterSaveFromText(text);
+}
+
+/** "Cada inimigo … sofre 1d4 de dano perfurante, com Reflexos básico CD 14": its save, DC, damage and whether basic. */
+export function monsterSaveFromText(text: string): MonsterSave | null {
+  const t = plain(text);
+  const save = /(fortitude|reflexos?|vontade)\s*(basic[oa])?\s*(?:,\s*)?cd\s*(\d+)/.exec(t) ?? /cd\s*(\d+)\s*de\s*(fortitude|reflexos?|vontade)/.exec(t);
+  if (!save) return null;
+  const [kindText, basicText, dcText] = save[0].startsWith('cd') ? [save[2]!, undefined, save[1]!] : [save[1]!, save[2], save[3]!];
+  const kind: SaveKind = kindText.startsWith('fort') ? 'fortitude' : kindText.startsWith('ref') ? 'reflex' : 'will';
+  // A save against a monster's check (Derrubar, Engolir) is the GM's to roll: only a save the creatures attempt.
+  if (/teste de atletismo|atletismo \+\d+ contra/.test(t)) return null;
+  const damage = /(\d+d\d+(?:\s*[+-]\s*\d+)?)\s*(?:de\s*)?dano/.exec(t)?.[1]?.replace(/\s+/g, '');
+  return { dc: Number(dcText), rule: { save: kind, basic: !!basicText, ...(damage ? { damage } : {}) } };
+}
+
+/** Whether a creature is immune (its keywords, its name). */
+export function immuneTo(save: MonsterSave, words: string): boolean {
+  const said = plain(words);
+  return (save.immune ?? []).some((word) => said.includes(plain(word)));
+}

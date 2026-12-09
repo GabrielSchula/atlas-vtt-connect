@@ -173,6 +173,13 @@ export type ControlMessage =
   | { v: 1; type: 'sheet-use'; tokenId: string; useId: string; name: string; step: 'plan' | 'cast'; targets?: string[]; point?: ScenePointLike }
   /** GM to one player (fork): its plan, or how it went. */
   | { v: 1; type: 'use-reply'; reply: UseReply }
+  /**
+   * GM to a player (fork): a monster's ability caught their token; they roll its save (`save-roll`). `closed`: it was
+   * rolled for them (the time ran out), the prompt goes. No DC is told.
+   */
+  | { v: 1; type: 'save-ask'; askId: string; tokenId: string; ability: string; save: 'fortitude' | 'reflex' | 'will'; closed?: true }
+  /** Player to GM (fork): rolls the save they were asked for. */
+  | { v: 1; type: 'save-roll'; askId: string }
   /** GM to a player (fork, `FxHost`): Combat+'s animated effects on their scene now, as boxes of its map. */
   | { v: 1; type: 'fx-state'; sceneId: string; effects: FxEffect[] }
   /** GM to each player (fork): the Strike animation files of the session, which they may fetch and keep. */
@@ -238,7 +245,7 @@ type Vec3 = { x: number; y: number; z: number };
 
 /** What an admitted player may send besides `ping`, `pong` and `bye`; the GM drops every other type from a player. */
 export const PLAYER_MESSAGE_TYPES: ReadonlySet<ControlMessage['type']> = new Set<ControlMessage['type']>([
-  'scene-resync', 'token-move', 'dice-roll', 'dice-result', 'laser', 'sheet-roll', 'sheet-edit', 'sheet-attack', 'sheet-damage', 'sheet-use', 'map-ping', 'map-template', 'note-request', 'board-request', 'ar-view', 'ar-survey', 'map-spell', 'player-color', 'cutscene-ready', 'door-request',
+  'scene-resync', 'token-move', 'dice-roll', 'dice-result', 'laser', 'sheet-roll', 'sheet-edit', 'sheet-attack', 'sheet-damage', 'sheet-use', 'save-roll', 'map-ping', 'map-template', 'note-request', 'board-request', 'ar-view', 'ar-survey', 'map-spell', 'player-color', 'cutscene-ready', 'door-request',
 ]);
 
 export type Decoded =
@@ -312,6 +319,9 @@ const VALIDATORS: Record<ControlMessage['type'], (m: Fields) => boolean> = {
     && (m.targets === undefined || (Array.isArray(m.targets) && m.targets.length <= USE_LIMITS.targets && m.targets.every(isSceneId)))
     && (m.point === undefined || isUsePoint(m.point)),
   'use-reply': (m) => isUseReply(m.reply),
+  'save-ask': (m) => isUseId(m.askId) && isSceneId(m.tokenId) && isUseName(m.ability) && (m.save === 'fortitude' || m.save === 'reflex' || m.save === 'will')
+    && (m.closed === undefined || m.closed === true),
+  'save-roll': (m) => isUseId(m.askId),
   'fx-state': (m) => isSceneId(m.sceneId) && Array.isArray(m.effects) && m.effects.length <= 40 && m.effects.every(isFxEffect),
   'fx-files': (m) => Array.isArray(m.ids) && m.ids.length <= 40 && m.ids.every(isAssetId),
   'map-template': (m) => isSceneId(m.sceneId) && [m.add, m.remove, m.clear].filter((part) => part !== undefined).length === 1

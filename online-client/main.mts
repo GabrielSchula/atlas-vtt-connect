@@ -29,6 +29,7 @@ import { DiceLogView } from './diceLogView.mts';
 import { PanelDock } from './panelDock.mts';
 import { RollArea } from './rollArea.mts';
 import { UseView } from './useView.mts';
+import { SaveView } from './saveView.mts';
 import type { TokenSheet } from '../packages/atlas-host/src/sheets/sheets';
 import { SheetView } from './sheetView.mts';
 import { ActionsView } from './actionsView.mts';
@@ -249,6 +250,12 @@ const uses: UseView = new UseView({
   sheetOf: (tokenId) => sheetEntries.find((entry) => entry.tokenId === tokenId),
   strike: (ask) => strikes?.aim(ask),
   send: (request) => session?.sendSheetUse(request) ?? false,
+});
+// Fork: a monster's ability asks the player's character for a save, which they roll here.
+const saves = new SaveView({
+  panel: element('save-panel'),
+  nameOf: (tokenId) => map?.nameOf(tokenId) ?? null,
+  roll: (askId) => session?.sendSaveRoll(askId) ?? false,
 });
 const diceLog = new DiceLogView({
   panel: element('dice-log'), list: element('dice-log-list'), empty: element('dice-log-empty'),
@@ -531,6 +538,7 @@ if (!target) {
       onSpells: (sceneId, spells, asks) => map.receiveSpells(sceneId, spells, asks),
       onAttackResult: (result) => strikes?.receive(result),
       onUseReply: (reply) => uses.receive(reply),
+      onSaveAsk: (ask) => saves.receive(ask),
       onFxState: (sceneId, effects) => map.receiveFxState(sceneId, effects),
       onFxFiles: (ids) => loader.setExtra(ids),
       onSheets: (entries) => {

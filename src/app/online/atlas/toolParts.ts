@@ -105,7 +105,7 @@ export interface TokenHpSetter {
  * without a stat block source they carry numbers only.
  */
 export function sheetHostPart(atlas: Pick<AtlasExtension, 'rules'>, statblocks: StatblockSource | null, hp: TokenHpSetter | null = null): NonNullable<OptionalParts['sheets']> {
-  return ({ session, projection, control, rollFor, rollAs }) => new SheetHost({
+  return ({ session, projection, control, rollFor, rollAs, rollGm }) => new SheetHost({
     session, projection, control,
     resources: (mapPath) => atlas.rules.forMap(mapPath).resources,
     readStatblock: (token) => statblocks?.read(token) ?? null,
@@ -113,6 +113,16 @@ export function sheetHostPart(atlas: Pick<AtlasExtension, 'rules'>, statblocks: 
     ...(statblocks ? { onStatblocksChanged: (listener: () => void) => statblocks.onChange(listener) } : {}),
     ...(rollFor ? { rollFor } : {}),
     ...(rollAs ? { rollAs } : {}),
+    ...(rollGm ? { rollGm } : {}),
+    // Fork: Combat+ cast a monster's ability (the vault's plugin tells, `atlas-connect:monster-cast`).
+    monsterCasts: (listener) => {
+      const heard = (event: Event): void => {
+        const detail = (event as CustomEvent<unknown>).detail;
+        if (typeof detail === 'object' && detail !== null) listener(detail as Record<string, unknown>);
+      };
+      window.addEventListener('atlas-connect:monster-cast', heard);
+      return () => window.removeEventListener('atlas-connect:monster-cast', heard);
+    },
     ...(statblocks?.frontmatter && statblocks.editFrontmatter ? {
       readPlay: (token: Character) => statblocks.frontmatter?.(token) ?? null,
       editPlay: (token: Character, change: (frontmatter: Record<string, unknown>) => boolean) => statblocks.editFrontmatter?.(token, change) ?? Promise.resolve(false),

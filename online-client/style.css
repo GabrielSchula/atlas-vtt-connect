@@ -1019,3 +1019,7 @@ button:disabled { opacity: 0.5; cursor: default; }
   border: 2px solid color-mix(in oklch, var(--accent) 85%, white); background: color-mix(in oklch, var(--accent) 18%, transparent);
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
 }
+/* Fork: a monster's ability asks a save (saveView.mts). */
+.save-panel { display: grid; gap: 8px; border-color: var(--accent); }
+.save-ask { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.save-ask .strike-line { margin: 0; }

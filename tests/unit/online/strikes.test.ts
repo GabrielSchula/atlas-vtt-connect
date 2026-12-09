@@ -461,3 +461,37 @@ describe('Usar: checks, spell attacks and healing', () => {
     expect(w.setHp).toHaveBeenCalledWith('v1', 'ogre', 30);
   });
 });
+
+describe('Monsters: their saves', () => {
+  it('asks the player who plays a caught character to roll the save, rolls the others for the GM, and offers the damage', () => {
+    let cast: ((detail: Record<string, unknown>) => void) | null = null;
+    let rows: Array<{ target: string; outcome: string; dealt: number }> = [];
+    const gmRolls: Array<{ label: string; formula: string }> = [];
+    const w = world(undefined, 12, false, {
+      readPlay: (token) => (token.name === 'Ogro'
+        ? { actions: [{ name: 'Mordidas de Enxame · 1 ação', desc: 'Cada inimigo no espaço do enxame sofre 1d4 de dano perfurante, com Reflexos básico CD 14.' }] }
+        : { saves: { Fortitude: 7, Reflexos: 5, Vontade: 4 } }),
+      monsterCasts: (listener) => { cast = listener; return () => undefined; },
+      rollGm: (_map, label, formula) => {
+        gmRolls.push({ label, formula });
+        return { id: 'g', timestamp: 0, formula, rolls: [{ value: 3, max: formula.startsWith('1d20') ? 20 : 4 }], modifiers: 0, total: formula.startsWith('1d20') ? 20 : 3 } as DiceRollResult;
+      },
+      askSaveDamage: (_ability, given) => { rows = [...given]; return { hide: () => undefined }; },
+    });
+    w.tokens.ally = { id: 'ally', kind: 'character', x: 125, y: 25, size: 1, name: 'Seraphine', resources: {}, statblockPath: 'characters/Seraphine.md' };
+    cast!({ mapPath: 'm.atlasmap', casterId: 'ogre', name: 'Mordidas de Enxame', caught: ['hero', 'ally', 'ogre'] });
+    // The damage, and Seraphine's save (no one plays her), rolled for the GM.
+    expect(gmRolls).toEqual([{ label: 'Ogro', formula: '1d4' }, { label: 'Seraphine', formula: '1d20+5' }]);
+    // Hero's player is asked.
+    const ask = w.sent.map(([, m]) => m).find((m) => m.type === 'save-ask') as Extract<ControlMessage, { type: 'save-ask' }>;
+    expect(ask).toMatchObject({ tokenId: 'hero', save: 'reflex' });
+    expect(rows).toEqual([]);
+    w.send({ v: 1, type: 'save-roll', askId: ask.askId });
+    // The test world's roll totals 21 against DC 14: a success, half of 3.
+    expect(w.rolls.at(-1)).toBe('1d20+5');
+    expect(rows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ target: 'Seraphine', outcome: 'Sucesso (20)', dealt: 1 }),
+      expect.objectContaining({ target: 'Durgan', outcome: 'Sucesso (21)', dealt: 1 }),
+    ]));
+  });
+});

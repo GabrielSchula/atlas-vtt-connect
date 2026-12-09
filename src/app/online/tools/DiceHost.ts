@@ -209,6 +209,17 @@ export class DiceHost implements SessionHandler {
     }
   }
 
+  /** Fork: a roll the GM's Atlas makes on a map (a monster's damage, a save for a character no one plays), under `label`. */
+  rollGm(mapPath: string, label: string, formula: string, extras: SheetRollExtras = {}): DiceRollResult | null {
+    const name = label.slice(0, MAX_ROLLED_BY) || 'Mestre';
+    try {
+      return this.options.roll({ formula, mapPath: mapPath || null, rolledBy: name, ...extras });
+    } catch (error) {
+      console.warn('[Atlas VTT Connect] A GM roll was ignored:', error);
+      return null;
+    }
+  }
+
   /**
    * Fork: a roll the GM's Atlas makes for someone else in `player`'s scene (a target's save against their spell),
    * logged under `label` (the target's name) and not counted against the player's rolls; the roll, or null.

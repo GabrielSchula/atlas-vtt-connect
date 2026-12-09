@@ -28,7 +28,7 @@ import { applySheetEdit, PLAY_LIMITS, readPlayState, tokenHp, type SheetEdit } f
 import { attackFormula, DAMAGE_WAIT_MS, DEGREE_NAMES, degreeOf, rangeCheck, strikeRange, withPart, type AttackResult, type Degree } from '../../../../packages/atlas-host/src/sheets/strikes';
 import { cardUse, cleanUsePlan, isUseRefusal, type UseReply } from '../../../../packages/atlas-host/src/sheets/uses';
 import {
-  affects, attackRuleOf, checkRuleOf, healRuleOf, damageShare, dealt, feintHolds, flanks, offGuardByConditions, precisionApplies, precisionOf, SAVE_NAMES, saveModifier,
+  affects, attackRuleOf, checkRuleOf, healRuleOf, immuneTo, monsterSaveOf, damageShare, dealt, feintHolds, flanks, offGuardByConditions, precisionApplies, precisionOf, SAVE_NAMES, saveModifier,
   saveRuleOf, skillModifier, strikeDamage, strikeTraits, type AttackRule, type CheckRule, type HealRule, type Feint, type SaveRule, type StrikeTraits, type TurnMark,
 } from '../../../../packages/atlas-host/src/sheets/pf2eRules';
 import { distanceBetweenTokens } from '../../../../packages/atlas-shared/src/app/measure/tokenDistance';
@@ -74,6 +74,10 @@ export interface SheetHostOptions {
   askDamage?(question: { player: string; strike: string; target: string; amount: number; crit: boolean }, answer: (choice: 'full' | 'half' | 'none') => void): { hide(): void };
   /** Fork: a roll for someone else in the player's scene (a target's save), logged under its name. */
   rollAs?(player: SessionPlayer, label: string, formula: string, extras?: SheetRollExtras): DiceRollResult | null;
+  /** Fork: a GM roll on a map (a monster's damage, a save for a character no one plays), logged under a name. */
+  rollGm?(mapPath: string, label: string, formula: string, extras?: SheetRollExtras): DiceRollResult | null;
+  /** Fork: Combat+ cast a monster's ability ({mapPath, casterId, name, caught}); returns the unsubscribe. */
+  monsterCasts?(listener: (cast: Record<string, unknown>) => void): () => void;
   /** Fork: gives a token one of Atlas's PF2e conditions ("unconscious", "enfeebled" 1) in a view. */
   addCondition?(viewId: string, tokenId: string, slug: string, value?: number): boolean;
   /** Fork: asks the GM to roll the targets' saves against a player's spell or ability. */
@@ -243,6 +247,9 @@ export class SheetHost implements SessionHandler {
   private readonly feints = new Map<string, Feint>();
   /** Who a player's token is hidden from (Esconder-se), by "hider>observer", and since when. */
   private readonly hidden = new Map<string, number>();
+  /** Saves asked of players against a monster's ability (fork), by ask id. */
+  private readonly saveAsks = new Map<string, { tokenId: string; playerIds: string[]; resolve(player: SessionPlayer | null): void }>();
+  private saveCount = 0;
   /** Edits are written one after another, so two quick clicks never read the same note. */
   private editing: Promise<unknown> = Promise.resolve();
 
@@ -261,6 +268,14 @@ export class SheetHost implements SessionHandler {
       for (const playerId of admitted(session.getPlayers())) this.sendIfChanged(playerId);
     });
     if (stopStatblocks) this.stops.push(stopStatblocks);
+    const stopCasts = this.options.monsterCasts?.((cast) => {
+      try {
+        this.monsterCast(cast);
+      } catch (error) {
+        console.warn("[Atlas VTT Connect] A monster's save was not asked:", error);
+      }
+    });
+    if (stopCasts) this.stops.push(stopCasts);
   }
 
   stop(): void {
@@ -286,6 +301,11 @@ export class SheetHost implements SessionHandler {
     }
     if (message.type === 'sheet-attack') {
       this.sheetAttack(player, message);
+      return;
+    }
+    if (message.type === 'save-roll') {
+      const ask = this.saveAsks.get(message.askId);
+      if (ask && ask.playerIds.includes(player.playerId) && this.options.control.controls(player.playerId, ask.tokenId)) ask.resolve(player);
       return;
     }
     if (message.type === 'sheet-use') {
@@ -711,6 +731,107 @@ export class SheetHost implements SessionHandler {
         if (hp) this.options.setHp?.(viewId, row.id, Math.min(hp.max, hp.current + row.dealt));
       }
     }, 'heal');
+  }
+
+  /**
+   * A monster's ability cast by Combat+ (fork): when it calls for a save (this adventure's table, or its own words),
+   * each creature it caught rolls it: a character a connected player controls is asked on their page and rolls it
+   * themselves (90 s, then the GM's Atlas rolls it), every other creature's is rolled by the GM's Atlas. The damage is
+   * rolled once; each one's conditions are given by its degree, and the GM is shown each one's share to apply.
+   */
+  private monsterCast(cast: Record<string, unknown>): void {
+    const mapPath = typeof cast.mapPath === 'string' ? cast.mapPath : '';
+    const casterId = typeof cast.casterId === 'string' ? cast.casterId : '';
+    const name = typeof cast.name === 'string' ? cast.name.slice(0, 120) : '';
+    const caught = Array.isArray(cast.caught) ? cast.caught.filter((id): id is string => typeof id === 'string') : [];
+    if (!mapPath || !casterId || !name || caught.length === 0) return;
+    // The map as a player's scene shows it: the GM plays it online.
+    const players = admitted(this.options.session.getPlayers());
+    const slot = players.map((id) => this.options.projection.slotOf(id)).find((each) => each?.mapPath === mapPath) ?? null;
+    if (!slot) return;
+    const tokens = (): Record<string, TokenEntity> => this.options.projection.shownSnapshot(slot.sceneId)?.objects.tokens ?? {};
+    const caster = tokens()[casterId];
+    if (!isCharacter(caster) || this.isPartyMember(casterId, caster)) return;
+    const casterSheet = this.options.readPlay?.(caster) ?? null;
+    const entries = ['attacks', 'actions', 'reactions', 'abilities', 'features'].flatMap((key) => (Array.isArray(casterSheet?.[key]) ? casterSheet[key] as unknown[] : []));
+    const base = (text: string): string => text.split(' · ')[0]!.trim().toLowerCase();
+    const entry = entries.find((each): each is { name?: unknown; desc?: unknown } => typeof each === 'object' && each !== null && typeof (each as { name?: unknown }).name === 'string' && base((each as { name: string }).name) === base(name));
+    const save = monsterSaveOf(name, `${textOf(entry?.desc)} ${textOf((entry as { damage?: unknown } | undefined)?.damage)}`);
+    if (!save) return;
+    const casterName = tokenName(caster) || 'Monstro';
+    const ability = `${casterName}: ${name.split(' · ')[0]}`.slice(0, 120);
+    const targets = caught.filter((id, index, all) => all.indexOf(id) === index && id !== casterId).flatMap((id) => {
+      const token = tokens()[id];
+      if (!isCharacter(token)) return [];
+      const sheet = this.options.readPlay?.(token) ?? null;
+      if (immuneTo(save, `${tokenName(token)} ${JSON.stringify(sheet?.keywords ?? '')} ${textOf(sheet?.ancestry)}`)) return [];
+      return [{ id, token, sheet, name: tokenName(token) || 'Criatura' }];
+    });
+    if (targets.length === 0) return;
+    const damage = save.rule.damage ? this.options.rollGm?.(mapPath, casterName, save.rule.damage, { abilityName: `${name.split(' · ')[0]}: dano`.slice(0, SHEET_LIMITS.name) }) ?? null : null;
+    const total = damage ? Math.max(0, Math.round(damage.total)) : null;
+    const saveName = SAVE_NAMES[save.rule.save];
+    type Row = { id: string; target: string; outcome: string; dealt: number; notes: string[] };
+    const rows: Row[] = [];
+    let open = targets.length;
+    const finished = (): void => {
+      if (--open > 0) return;
+      this.options.askSaveDamage?.(`${ability} (${saveName}${save.rule.basic ? ' básico' : ''} CD ${save.dc}${total !== null ? `, ${total} de dano` : ''})`, rows, (apply) => {
+        if (!apply) return;
+        for (const row of rows) {
+          if (row.dealt <= 0) continue;
+          const hp = tokenHp(tokens()[row.id]);
+          if (hp) this.options.setHp?.(slot.tab.viewId, row.id, Math.max(0, hp.current - row.dealt));
+        }
+      });
+    };
+    for (const target of targets) {
+      const mod = saveModifier(target.sheet?.saves, save.rule.save);
+      const settle = (player: SessionPlayer | null): void => {
+        const extras = {
+          abilityName: `${saveName} (${name.split(' · ')[0]})`.slice(0, SHEET_LIMITS.name), tokenId: target.id,
+          ...(typeof target.token.statblockPath === 'string' && target.token.statblockPath ? { statblockPath: target.token.statblockPath } : {}), target: save.dc,
+        };
+        const formula = `1d20${(mod ?? 0) < 0 ? '-' : '+'}${Math.abs(mod ?? 0)}`;
+        const rolled = mod === null ? null : player
+          ? this.options.rollFor?.(player, formula, { ...extras, ...this.rollerOf(target.id, player.playerId) }) ?? null
+          : this.options.rollGm?.(mapPath, target.name, formula, extras) ?? null;
+        if (!rolled) {
+          rows.push({ id: target.id, target: target.name, outcome: mod === null ? `sem ${saveName} na ficha` : 'não rolou', dealt: 0, notes: [] });
+          return finished();
+        }
+        const degree = degreeOf(rolled.total, save.dc, naturalD20(rolled));
+        const notes: string[] = [];
+        for (const condition of save.rule.conditions?.[degree] ?? []) {
+          const given = this.options.addCondition?.(slot.tab.viewId, target.id, condition.slug, condition.value) ?? false;
+          notes.push(given ? condition.label : `${condition.label} (aplique à mão)`);
+        }
+        const note = save.rule.notes?.[degree];
+        if (note) notes.push(note);
+        rows.push({ id: target.id, target: target.name, outcome: `${DEGREE_NAMES[degree]} (${rolled.total})`, dealt: total !== null ? dealt(total, damageShare(save.rule, degree)) : 0, notes });
+        finished();
+      };
+      // Who plays it now: they roll it themselves.
+      const playing = this.options.control.playersOf(target.id).filter((playerId) => players.includes(playerId));
+      if (playing.length === 0 || mod === null) {
+        settle(null);
+        continue;
+      }
+      const askId = `s${Date.now().toString(36)}${(++this.saveCount).toString(36)}`;
+      const message = { v: 1, type: 'save-ask', askId, tokenId: target.id, ability, save: save.rule.save } as const;
+      let done = false;
+      const timer = window.setTimeout(() => answer(null), 90_000);
+      const answer = (player: SessionPlayer | null): void => {
+        if (done) return;
+        done = true;
+        window.clearTimeout(timer);
+        this.saveAsks.delete(askId);
+        for (const playerId of playing) this.options.session.send(playerId, { ...message, closed: true });
+        settle(player);
+      };
+      this.saveAsks.set(askId, { tokenId: target.id, playerIds: playing, resolve: answer });
+      for (const playerId of playing) this.options.session.send(playerId, message);
+    }
   }
 
   /**
