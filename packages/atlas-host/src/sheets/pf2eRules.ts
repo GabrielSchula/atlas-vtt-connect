@@ -220,3 +220,92 @@ export function affects(rule: Pick<SaveRule, 'only'>, keywords: unknown, text = 
   const words = plain(`${Array.isArray(keywords) ? keywords.join(' ') : typeof keywords === 'string' ? keywords : ''} ${text}`);
   return rule.only.some((word) => words.includes(plain(word)));
 }
+
+// ---------- checks against a creature's DC (Fintar) ----------
+
+/** A skill check of the user against a DC of each target (Player Core, Skills): its skill and the defense it targets. */
+export interface CheckRule {
+  /** The skill as the sheets name it ("Dissimulação"). */
+  skill: string;
+  /** Who it is rolled against: the targets picked, or every creature on the map not on the players' side (Esconder-se). */
+  versus?: 'targets' | 'observers';
+  /** The target's DC: 10 + its Perception, or a save's. */
+  against: 'perception' | SaveKind;
+  /** It needs the target within the user's melee reach (5 ft). */
+  melee: boolean;
+  /** What each degree does, as the GM is told. */
+  notes: Partial<Record<Degree, string>>;
+}
+
+export const CHECK_RULES: Readonly<Record<string, CheckRule>> = {
+  fintar: {
+    skill: 'Dissimulação', against: 'perception', melee: true,
+    notes: {
+      3: 'Desprevenido contra os Golpes corpo a corpo do personagem até o fim do próximo turno dele.',
+      2: 'Desprevenido contra o próximo Golpe corpo a corpo do personagem neste turno.',
+      0: 'O personagem fica desprevenido contra os ataques corpo a corpo do alvo até o fim do próximo turno dele (aplique à mão).',
+    },
+  },
+  'esconder-se / esgueirar': {
+    skill: 'Furtividade', against: 'perception', melee: false, versus: 'observers',
+    notes: {
+      3: 'Escondido dele: o alvo fica desprevenido contra o próximo Golpe do personagem.',
+      2: 'Escondido dele: o alvo fica desprevenido contra o próximo Golpe do personagem.',
+    },
+  },
+};
+
+// ---------- spell attacks and healing (Usar) ----------
+
+/** A spell attack roll against the target's AC, its damage on a hit (doubled on a critical hit). */
+export interface AttackRule { damage: string; notes?: Partial<Record<Degree, string>> }
+
+export const ATTACK_RULES: Readonly<Record<string, AttackRule>> = {
+  'raio de gelo': { damage: '2d4', notes: { 3: '−10 ft de status nas Velocidades por 1 rodada.' } },
+};
+
+/** Healing: restores hit points to the living; harms the undead, with a basic save. */
+export interface HealRule { heal: string; save: SaveKind; only: string[] }
+
+export const HEAL_RULES: Readonly<Record<string, HealRule>> = {
+  // Curar a 2 ações (Player Core, 30 ft): 1d8+8; um morto-vivo sofre o mesmo em dano vital, Fortitude básico.
+  curar: { heal: '1d8+8', save: 'fortitude', only: ['morto-vivo', 'morto vivo', 'undead', 'cura de vazio'] },
+};
+
+const keyOf = (name: string): string => plain(name.split(' · ')[0]!).replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+export const attackRuleOf = (name: string): AttackRule | null => (Object.hasOwn(ATTACK_RULES, keyOf(name)) ? ATTACK_RULES[keyOf(name)]! : null);
+export const healRuleOf = (name: string): HealRule | null => (Object.hasOwn(HEAL_RULES, keyOf(name)) ? HEAL_RULES[keyOf(name)]! : null);
+
+export function checkRuleOf(name: string): CheckRule | null {
+  const key = plain(name.split(' · ')[0]!).replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  return Object.hasOwn(CHECK_RULES, key) ? CHECK_RULES[key]! : null;
+}
+
+/** A skill's modifier on a sheet's `skillsaves` ("Dissimulação: 5"); null when it has none. */
+export function skillModifier(skills: unknown, skill: string): number | null {
+  if (typeof skills !== 'object' || skills === null) return null;
+  const want = plain(skill);
+  for (const [key, value] of Object.entries(skills as Record<string, unknown>)) {
+    if (plain(key) !== want) continue;
+    const n = typeof value === 'number' ? value : Number(String(value).replace(/[^\d+-]/g, ''));
+    if (Number.isFinite(n)) return n;
+  }
+  return null;
+}
+
+/** Where a fight stands: its round and whose turn, by the order of the combatants. */
+export interface TurnMark { round: number; turn: number }
+
+/**
+ * A feint's off-guard (Player Core, Feint): on a success, for the feinter's next melee Strike against the target this
+ * turn; on a critical success, for every one until the end of the feinter's next turn.
+ */
+export interface Feint { critical: boolean; at: TurnMark | null; time: number }
+
+/** Whether a feint still holds now; without a fight, for a minute. `mine`: the feinter's place in the order. */
+export function feintHolds(feint: Feint, now: TurnMark | null, mine: number, time: number): boolean {
+  if (!feint.at || !now) return time - feint.time <= 60_000;
+  if (!feint.critical) return now.round === feint.at.round && now.turn === feint.at.turn;
+  if (now.round === feint.at.round) return true;
+  return now.round === feint.at.round + 1 && (mine < 0 || now.turn <= mine);
+}

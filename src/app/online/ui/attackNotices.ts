@@ -70,7 +70,7 @@ export interface SaveOutcome {
 }
 
 /** Each target's save and its share of the damage, with Aplicar (each its own) and Ignorar. */
-export function showSaveDamageNotice(ability: string, rows: readonly SaveOutcome[], answer: (apply: boolean) => void): { hide(): void } {
+export function showSaveDamageNotice(ability: string, rows: readonly SaveOutcome[], answer: (apply: boolean) => void, kind: 'damage' | 'heal' = 'damage'): { hide(): void } {
   const total = rows.reduce((sum, row) => sum + row.dealt, 0);
   return showConfirmNotice({
     text: (line) => {
@@ -79,13 +79,13 @@ export function showSaveDamageNotice(ability: string, rows: readonly SaveOutcome
       for (const row of rows) {
         const item = list.createEl('li');
         item.appendText(`${row.target}: ${row.outcome}`);
-        if (row.dealt > 0) item.appendText(` · ${row.dealt} de dano`);
+        if (row.dealt > 0 && kind === 'damage') item.appendText(` · ${row.dealt} de dano`);
         for (const note of row.notes) item.createDiv({ cls: 'atlas-connect-save-note', text: note });
       }
     },
     answers: total > 0 ? [
-      { label: 'Aplicar dano', cta: true, run: () => answer(true) },
-      { label: 'Ignorar dano', run: () => answer(false) },
+      { label: kind === 'heal' ? 'Aplicar cura' : 'Aplicar dano', cta: true, run: () => answer(true) },
+      { label: 'Ignorar', run: () => answer(false) },
     ] : [{ label: 'Ok', cta: true, run: () => answer(false) }],
   });
 }

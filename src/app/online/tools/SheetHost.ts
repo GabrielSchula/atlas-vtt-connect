@@ -28,8 +28,8 @@ import { applySheetEdit, PLAY_LIMITS, readPlayState, tokenHp, type SheetEdit } f
 import { attackFormula, DAMAGE_WAIT_MS, DEGREE_NAMES, degreeOf, rangeCheck, strikeRange, withPart, type AttackResult, type Degree } from '../../../../packages/atlas-host/src/sheets/strikes';
 import { cardUse, cleanUsePlan, isUseRefusal, type UseReply } from '../../../../packages/atlas-host/src/sheets/uses';
 import {
-  affects, damageShare, dealt, flanks, offGuardByConditions, precisionApplies, precisionOf, SAVE_NAMES, saveModifier, saveRuleOf,
-  strikeDamage, strikeTraits, type SaveRule, type StrikeTraits,
+  affects, attackRuleOf, checkRuleOf, healRuleOf, damageShare, dealt, feintHolds, flanks, offGuardByConditions, precisionApplies, precisionOf, SAVE_NAMES, saveModifier,
+  saveRuleOf, skillModifier, strikeDamage, strikeTraits, type AttackRule, type CheckRule, type HealRule, type Feint, type SaveRule, type StrikeTraits, type TurnMark,
 } from '../../../../packages/atlas-host/src/sheets/pf2eRules';
 import { distanceBetweenTokens } from '../../../../packages/atlas-shared/src/app/measure/tokenDistance';
 import type { PlayerScene } from '../scene/sceneTypes';
@@ -79,7 +79,7 @@ export interface SheetHostOptions {
   /** Fork: asks the GM to roll the targets' saves against a player's spell or ability. */
   askSave?(question: { player: string; ability: string; save: string; targets: readonly string[]; damage: number | null }, answer: (roll: boolean) => void): { hide(): void };
   /** Fork: each target's save and its share of the damage; the GM applies it or not. */
-  askSaveDamage?(ability: string, rows: ReadonlyArray<{ target: string; outcome: string; dealt: number; notes: readonly string[] }>, answer: (apply: boolean) => void): { hide(): void };
+  askSaveDamage?(ability: string, rows: ReadonlyArray<{ target: string; outcome: string; dealt: number; notes: readonly string[] }>, answer: (apply: boolean) => void, kind?: 'damage' | 'heal'): { hide(): void };
   now?: () => number;
 }
 
@@ -135,6 +135,18 @@ interface PendingDamage {
   targetName: string;
   crit: boolean;
   at: number;
+}
+
+/** Where the player's scene's fight stands (its round and whose turn), or null outside a fight. */
+function turnMark(sent: PlayerScene): TurnMark | null {
+  const initiative = sent.initiative;
+  if (!initiative?.active) return null;
+  return { round: initiative.round, turn: initiative.entries.findIndex((entry) => entry.isActive) };
+}
+
+/** A combatant's place in the order of the player's scene's fight; -1 when it has none. */
+function turnOf(sent: PlayerScene, tokenId: string): number {
+  return sent.initiative?.entries.findIndex((entry) => entry.tokenId === tokenId) ?? -1;
 }
 
 /** Natural d20 of a roll: the one d20 that counted, if there is exactly one. */
@@ -227,6 +239,10 @@ export class SheetHost implements SessionHandler {
   private readonly attackLimit = new RateLimit(SHEET_LIMITS.rollsPerSecond);
   private readonly useLimit = new RateLimit(SHEET_LIMITS.rollsPerSecond);
   private readonly pending = new Map<string, PendingDamage>();
+  /** Feints that hold (fork, `pf2eRules.ts`), by "feinter>target". */
+  private readonly feints = new Map<string, Feint>();
+  /** Who a player's token is hidden from (Esconder-se), by "hider>observer", and since when. */
+  private readonly hidden = new Map<string, number>();
   /** Edits are written one after another, so two quick clicks never read the same note. */
   private editing: Promise<unknown> = Promise.resolve();
 
@@ -357,7 +373,11 @@ export class SheetHost implements SessionHandler {
       console.warn("[Atlas VTT Connect] Could not animate a player's Strike:", error);
     }
     if (answer?.blocked === true) return reply({ strike, target: targetShown, refused: 'blocked', ...(distance !== null ? { distance } : {}) });
-    const ac = this.armorClassOf(target);
+    const traitsNow = strikeTraits(`${textOf(entry?.desc)} ${textOf(entry?.name)} ${attackRoll.label}`);
+    const offGuardNow = this.offGuardTo(message.tokenId, token, message.target, target, traitsNow, scene.snapshot.objects.tokens, sent);
+    const baseAc = this.armorClassOf(target);
+    // Off-guard (−2 circumstance) from a flank or a feint; one from a condition is in the AC already, and they don't stack.
+    const ac = baseAc !== null && offGuardNow && offGuardNow !== 'condição' ? baseAc - 2 : baseAc;
     const side = combinedSide(withoutWrittenSide(attackWritten).written, message.side ?? null);
     let formula = withPart(attackFormula(withoutWrittenSide(attackWritten).formula), -check.penalty, 'Distância');
     formula = withPart(formula, message.bonus ?? 0, 'Modificador');
@@ -370,9 +390,9 @@ export class SheetHost implements SessionHandler {
     const crit = degree === 3;
     if (hit && damageWritten) {
       // The damage as the book has it: precision against an off-guard target, deadly and fatal on a critical hit.
-      const traits = strikeTraits(`${textOf(entry?.desc)} ${textOf(entry?.name)} ${attackRoll.label}`);
+      const traits = traitsNow;
       const precision = precisionApplies(traits) ? precisionOf(frontmatter?.features) : null;
-      const offGuard = precision ? this.offGuardTo(message.tokenId, token, target, traits, scene.snapshot.objects.tokens, sent) : null;
+      const offGuard = precision ? offGuardNow : null;
       const built = strikeDamage(withoutWrittenSide(damageWritten).formula, crit ? 3 : 2, traits, offGuard ? precision : null);
       if (offGuard && offGuard !== 'condição') built.notes.push(offGuard);
       this.prunePending();
@@ -385,7 +405,13 @@ export class SheetHost implements SessionHandler {
       });
     }
     const targetName = tokenName(target) || targetShown;
-    this.options.notify?.(`${displayName(token) ?? player.name}: ${strike} → ${targetName}: ${degree !== undefined ? `${DEGREE_NAMES[degree]} (${rolled.total} contra CA ${ac})` : `${rolled.total} (alvo sem CA)`}${check.penalty ? ` · −${check.penalty} distância` : ''}`);
+    // Striking gives the hider away; a feint's off-guard on a success is spent on this melee Strike.
+    this.hidden.delete(`${message.tokenId}>${message.target}`);
+    if (!traitsNow.ranged) {
+      const feint = this.feints.get(`${message.tokenId}>${message.target}`);
+      if (feint && !feint.critical) this.feints.delete(`${message.tokenId}>${message.target}`);
+    }
+    this.options.notify?.(`${displayName(token) ?? player.name}: ${strike} → ${targetName}: ${degree !== undefined ? `${DEGREE_NAMES[degree]} (${rolled.total} contra CA ${ac})` : `${rolled.total} (alvo sem CA)`}${check.penalty ? ` · −${check.penalty} distância` : ''}${offGuardNow && offGuardNow !== 'condição' ? ` · desprevenido (${offGuardNow})` : ''}`);
     reply({
       strike, target: targetShown, ...(degree !== undefined ? { degree } : {}), ...(distance !== null ? { distance } : {}),
       ...(check.penalty ? { penalty: check.penalty } : {}), ...(hit && damageWritten ? { damage: { crit } } : {}),
@@ -463,6 +489,13 @@ export class SheetHost implements SessionHandler {
         }
       }
     }
+    const checkRule = checkRuleOf(message.name);
+    if (checkRule?.melee && plan.kind === 'target') {
+      for (const id of targets) {
+        const feet = this.feetBetween(token, scene.snapshot.objects.tokens[id]!, sent);
+        if (feet !== null && feet > 5) return reply({ refused: 'range' });
+      }
+    }
     if ((plan.kind === 'point' || plan.kind === 'aim') && !message.point) return reply({ refused: 'target' });
     if (plan.kind === 'point' && plan.range && message.point) {
       const feet = this.feetTo(token, message.point, sent);
@@ -475,6 +508,23 @@ export class SheetHost implements SessionHandler {
     });
     if (!done?.done) return reply({ refused: isUseRefusal(done?.refused) ? done.refused : 'failed' });
     reply({ done: true, ...(done.gm ? { gm: true } : {}) });
+    if (checkRule && !done.gm) {
+      const versus = checkRule.versus === 'observers'
+        ? Object.entries(scene.snapshot.objects.tokens).filter(([id, each]) => id !== message.tokenId && isCharacter(each) && this.options.control.playersOf(id).length === 0).map(([id]) => id)
+        : targets.slice(0, plan.count ?? 1);
+      this.checkFlow(player, token, hook.player, plan.name, checkRule, versus, sent);
+      return;
+    }
+    const attackRule = done.gm ? null : attackRuleOf(message.name);
+    if (attackRule && plan.kind === 'target') {
+      this.spellAttackFlow(player, token, hook.player, plan.name, attackRule, targets.slice(0, plan.count ?? 1), slot.tab.viewId, slot.sceneId, sent);
+      return;
+    }
+    const healRule = done.gm ? null : healRuleOf(message.name);
+    if (healRule && plan.kind === 'target') {
+      this.healFlow(player, token, hook.player, plan.name, healRule, targets.slice(0, plan.count ?? 1), slot.tab.viewId, slot.sceneId);
+      return;
+    }
     const rule = done.gm ? null : saveRuleOf(message.name);
     if (!rule) {
       this.options.notify?.(`${hook.player}: ${plan.name}${done.gm ? ' (aguardando você posicionar)' : ''}`);
@@ -546,12 +596,137 @@ export class SheetHost implements SessionHandler {
   }
 
   /**
+   * A skill check of a player's against each target's DC (fork, `CHECK_RULES`: Fintar against Perception), rolled as
+   * theirs with the DC as its number to beat; the degree is the GM's to read, and a feint's off-guard is kept for the
+   * player's Strikes.
+   */
+  private checkFlow(player: SessionPlayer, user: Character, userName: string, ability: string, rule: CheckRule, targetIds: readonly string[], sent: PlayerScene): void {
+    const sheet = this.options.readPlay?.(user) ?? null;
+    const mod = skillModifier(sheet?.skillsaves, rule.skill) ?? 0;
+    const tokens = this.sceneOf(player.playerId)?.snapshot.objects.tokens ?? {};
+    // Each target's DC: 10 + its Perception (or the save's modifier).
+    const against = targetIds.flatMap((id) => {
+      const target = tokens[id];
+      if (!isCharacter(target)) return [];
+      const targetSheet = this.options.readPlay?.(target) ?? null;
+      const perception = targetSheet?.perception;
+      const defense = rule.against === 'perception'
+        ? (typeof perception === 'number' || (typeof perception === 'string' && /\d/.test(perception)) ? Number(String(perception).replace(/[^\d+-]/g, '')) : null)
+        : saveModifier(targetSheet?.saves, rule.against);
+      return defense === null || !Number.isFinite(defense) ? [] : [{ id, name: tokenName(target) || 'Criatura', dc: 10 + defense }];
+    });
+    if (against.length === 0) {
+      this.options.notify?.(`${userName}: ${ability}: nenhum alvo com ${rule.against === 'perception' ? 'Percepção' : SAVE_NAMES[rule.against]} na ficha.`);
+      return;
+    }
+    // One check, read against each DC (Player Core: Hide against every creature's Perception DC).
+    const single = against.length === 1 ? against[0]! : null;
+    const rolled = this.options.rollFor?.(player, `1d20${mod < 0 ? '-' : '+'}${Math.abs(mod)}`, {
+      abilityName: `${rule.skill} (${ability}${single ? ` → ${single.name}` : ''})`.slice(0, SHEET_LIMITS.name), ...this.rollerOf(user.id, player.playerId),
+      ...(single ? { target: single.dc } : {}),
+    }) ?? null;
+    if (!rolled) return;
+    const lines: string[] = [];
+    for (const { id, name, dc } of against) {
+      const degree = degreeOf(rolled.total, dc, naturalD20(rolled));
+      if (/fintar/i.test(ability) && degree >= 2) this.feints.set(`${user.id}>${id}`, { critical: degree === 3, at: turnMark(sent), time: this.now() });
+      if (rule.versus === 'observers') {
+        if (degree >= 2) this.hidden.set(`${user.id}>${id}`, this.now());
+        else this.hidden.delete(`${user.id}>${id}`);
+      }
+      const note = rule.notes[degree];
+      lines.push(`${name}: ${DEGREE_NAMES[degree]} (CD ${dc})${note ? ` · ${note}` : ''}`);
+    }
+    this.options.notify?.(`${userName}: ${ability} (${rolled.total}) → ${lines.join(' | ')}`);
+  }
+
+  /**
+   * A spell attack of a player's (fork, `ATTACK_RULES`): rolled as theirs against each target's AC (lowered when it is
+   * off-guard to them), its damage rolled on a hit (doubled on a critical hit) and offered to the GM to apply.
+   */
+  private spellAttackFlow(player: SessionPlayer, user: Character, userName: string, ability: string, rule: AttackRule, targetIds: readonly string[], viewId: string, sceneId: string, sent: PlayerScene): void {
+    const sheet = this.options.readPlay?.(user) ?? null;
+    const written = sheet?.spellattack;
+    const bonus = typeof written === 'number' ? written : typeof written === 'string' ? Number(written.replace(/[^\d+-]/g, '')) : NaN;
+    const tokens = this.sceneOf(player.playerId)?.snapshot.objects.tokens ?? {};
+    const traits = strikeTraits('Ataque de magia. À distância.');
+    for (const id of targetIds) {
+      const target = tokens[id];
+      if (!isCharacter(target)) continue;
+      const name = tokenName(target) || 'Criatura';
+      const offGuard = this.offGuardTo(user.id, user, id, target, traits, tokens, sent);
+      const baseAc = this.armorClassOf(target);
+      const ac = baseAc !== null && offGuard && offGuard !== 'condição' ? baseAc - 2 : baseAc;
+      const label = `${ability} → ${name}`.slice(0, SHEET_LIMITS.name);
+      const rolled = this.options.rollFor?.(player, `1d20${Number.isFinite(bonus) && bonus < 0 ? '-' : '+'}${Number.isFinite(bonus) ? Math.abs(bonus) : 0}`, {
+        abilityName: label, ...this.rollerOf(user.id, player.playerId), ...(ac !== null ? { target: ac } : {}),
+      }) ?? null;
+      this.hidden.delete(`${user.id}>${id}`);
+      if (!rolled) continue;
+      const degree: Degree = ac !== null ? degreeOf(rolled.total, ac, naturalD20(rolled)) : 2;
+      const note = rule.notes?.[degree];
+      this.options.notify?.(`${userName}: ${label}: ${DEGREE_NAMES[degree]} (${rolled.total}${ac !== null ? ` contra CA ${ac}` : ''})${note ? ` · ${note}` : ''}`);
+      if (degree < 2) continue;
+      const damage = this.options.rollFor?.(player, degree === 3 ? `(${rule.damage})*2` : rule.damage, {
+        abilityName: `${label}: dano${degree === 3 ? ' (crítico ×2)' : ''}`.slice(0, SHEET_LIMITS.name), ...this.rollerOf(user.id, player.playerId),
+      }) ?? null;
+      if (!damage) continue;
+      const amount = Math.max(0, Math.round(damage.total));
+      this.options.askDamage?.({ player: player.name, strike: ability, target: name, amount, crit: degree === 3 }, (choice) => {
+        if (choice === 'none') return;
+        const hp = tokenHp(this.options.projection.shownSnapshot(sceneId)?.objects.tokens[id]);
+        if (hp) this.options.setHp?.(viewId, id, Math.max(0, hp.current - (choice === 'half' ? Math.floor(amount / 2) : amount)));
+      });
+    }
+  }
+
+  /**
+   * Healing (fork, `HEAL_RULES`): rolled for the caster; the living get it back, up to their maximum, when the GM
+   * applies it; the undead take it as damage with a basic save, as a save spell's.
+   */
+  private healFlow(player: SessionPlayer, user: Character, userName: string, ability: string, rule: HealRule, targetIds: readonly string[], viewId: string, sceneId: string): void {
+    const tokens = this.options.projection.shownSnapshot(sceneId)?.objects.tokens ?? {};
+    const undead = targetIds.filter((id) => {
+      const target = tokens[id];
+      if (!isCharacter(target)) return false;
+      const sheet = this.options.readPlay?.(target) ?? null;
+      return affects({ only: rule.only }, sheet?.keywords, JSON.stringify([sheet?.features ?? [], sheet?.actions ?? []]));
+    });
+    const living = targetIds.filter((id) => !undead.includes(id) && isCharacter(tokens[id]));
+    if (undead.length > 0) this.saveFlow(player, user, userName, ability, { save: rule.save, basic: true, damage: rule.heal }, undead, viewId, sceneId);
+    if (living.length === 0) return;
+    const rolled = this.options.rollFor?.(player, rule.heal, { abilityName: `${ability}: cura`.slice(0, SHEET_LIMITS.name), ...this.rollerOf(user.id, player.playerId) }) ?? null;
+    if (!rolled) return;
+    const amount = Math.max(0, Math.round(rolled.total));
+    const rows = living.map((id) => {
+      const target = tokens[id];
+      const hp = tokenHp(target);
+      const gain = hp ? Math.max(0, Math.min(amount, hp.max - hp.current)) : amount;
+      return { id, target: isCharacter(target) ? tokenName(target) || 'Criatura' : 'Criatura', outcome: `recupera ${gain} PV`, dealt: gain, notes: [] as string[] };
+    });
+    this.options.askSaveDamage?.(`${ability} (cura de ${amount})`, rows, (apply) => {
+      if (!apply) return;
+      for (const row of rows) {
+        const hp = tokenHp(this.options.projection.shownSnapshot(sceneId)?.objects.tokens[row.id]);
+        if (hp) this.options.setHp?.(viewId, row.id, Math.min(hp.max, hp.current + row.dealt));
+      }
+    }, 'heal');
+  }
+
+  /**
    * Why `target` is off-guard to the attacker, or null: a condition of its own (prone, grabbed, off-guard marked by the
    * GM), or, in melee, flanked by the attacker and a player's token that can act within 5 ft of it.
    */
-  private offGuardTo(attackerId: string, attacker: TokenEntity, target: TokenEntity, traits: StrikeTraits, tokens: Readonly<Record<string, TokenEntity>>, sent: PlayerScene): string | null {
+  private offGuardTo(attackerId: string, attacker: TokenEntity, targetId: string, target: TokenEntity, traits: StrikeTraits, tokens: Readonly<Record<string, TokenEntity>>, sent: PlayerScene): string | null {
     if (offGuardByConditions((target as { conditions?: unknown }).conditions)) return 'condição';
+    const hiddenSince = this.hidden.get(`${attackerId}>${targetId}`);
+    if (hiddenSince !== undefined && this.now() - hiddenSince <= 10 * 60_000) return 'escondido';
     if (traits.ranged) return null;
+    const feint = this.feints.get(`${attackerId}>${targetId}`);
+    if (feint) {
+      if (feintHolds(feint, turnMark(sent), turnOf(sent, attackerId), this.now())) return 'finta';
+      this.feints.delete(`${attackerId}>${targetId}`);
+    }
     const grid = sent.measurement.snapGrid ?? sent.grid;
     if (!grid || !(grid.size > 0)) return null;
     const placed = (token: TokenEntity): { x: number; y: number; size: number } => ({ x: token.x, y: token.y, size: Number((token as { size?: unknown }).size) || 1 });

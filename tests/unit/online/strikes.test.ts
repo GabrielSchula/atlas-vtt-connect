@@ -348,7 +348,7 @@ describe('Usar: the saves', () => {
       },
       addCondition: (_view, tokenId, slug) => { conditions.push(`${tokenId}:${slug}`); return true; },
       askSave: (_question, answer) => { answer(true); return { hide: () => undefined }; },
-      askSaveDamage: (_ability, given, answer) => { rows = given as typeof rows; answer(true); return { hide: () => undefined }; },
+      askSaveDamage: (_ability, given, answer) => { rows = [...given]; answer(true); return { hide: () => undefined }; },
     });
     w.send({ v: 1, type: 'sheet-use', tokenId: 'hero', useId: 'u1', name: 'Sopro de Fogo', step: 'cast', point: { x: 100, y: 25 } });
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -359,5 +359,100 @@ describe('Usar: the saves', () => {
     expect(rows).toEqual([expect.objectContaining({ target: 'Ogro', outcome: 'Falha (13)', dealt: 10 })]);
     expect(w.setHp).toHaveBeenCalledWith('v1', 'ogre', 20);
     expect(conditions).toEqual([]);
+  });
+});
+
+describe('Off-guard: the AC and Fintar', () => {
+  const NIX = {
+    attacks: [{ name: 'Espada longa · 1 ação', desc: 'Corpo a corpo. Alcance: 5 ft. Acuidade.' }],
+    features: [{ name: 'Ataque Furtivo 1d6' }],
+    skillsaves: { Dissimulação: 5 },
+  };
+
+  it('lowers the AC by 2 when the target is flanked', () => {
+    // 7 + 9 = 16: a miss against AC 18, a hit against 16.
+    const alone = world(undefined, 7, false, { readPlay: () => NIX });
+    alone.send(ATTACK);
+    expect(alone.results()[0]).toMatchObject({ degree: 1 });
+    const flanked = world(undefined, 7, false, { readPlay: () => NIX });
+    flanked.tokens.ally = { id: 'ally', kind: 'character', x: 125, y: 25, size: 1, name: 'Durgan', resources: {} };
+    flanked.control.set('ally', 'p2', true);
+    flanked.send(ATTACK);
+    expect(flanked.results()[0]).toMatchObject({ degree: 2 });
+  });
+
+  it('rolls Fintar against the target\'s Perception DC, and its success leaves the target off-guard to the next melee Strike', async () => {
+    const card = { ...CARD, html: '<div class="atlas-sb-trait"><span class="sfx-sb-cast is-ability" data-spell="Fintar · 1 ação"></span><span class="atlas-sb-trait-name">Fintar · 1 ação</span> Dissimulação.</div>' } as SheetCard;
+    const w = world(undefined, 7, false, {
+      readCard: () => card,
+      readPlay: (token) => (token.name === 'Ogro' ? { perception: 6 } : NIX),
+      onUse: (use) => Promise.resolve(use.step === 'plan' ? { plan: { kind: 'target', name: 'Fintar', count: 1 } } : { done: true, caught: ['ogre'] }),
+    });
+    w.send({ v: 1, type: 'sheet-use', tokenId: 'hero', useId: 'u1', name: 'Fintar · 1 ação', step: 'cast', targets: ['ogre'] });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // d20 7 + 5 = 12 against DC 16: a failure. Roll again with a better die.
+    expect(w.rolls).toEqual(['1d20+5']);
+    const f = world(undefined, 12, false, {
+      readCard: () => card,
+      readPlay: (token) => (token.name === 'Ogro' ? { perception: 6 } : NIX),
+      onUse: (use) => Promise.resolve(use.step === 'plan' ? { plan: { kind: 'target', name: 'Fintar', count: 1 } } : { done: true }),
+    });
+    f.send({ v: 1, type: 'sheet-use', tokenId: 'hero', useId: 'u1', name: 'Fintar · 1 ação', step: 'cast', targets: ['ogre'] });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // 12 + 5 = 17 against DC 16: a success; the next Strike (12 + 9 = 21 against AC 16) gets Sneak Attack, once.
+    f.send({ ...ATTACK, attackId: 'a2' });
+    f.send({ v: 1, type: 'sheet-roll', tokenId: 'hero', roll: { kind: 'card', index: 1, text: '1d8+4' } });
+    expect(f.rolls.at(-1)).toBe('1d8+4+1d6');
+    f.send({ ...ATTACK, attackId: 'a3' });
+    f.send({ v: 1, type: 'sheet-roll', tokenId: 'hero', roll: { kind: 'card', index: 1, text: '1d8+4' } });
+    expect(f.rolls.at(-1)).toBe('1d8+4');
+  });
+});
+
+describe('Usar: checks, spell attacks and healing', () => {
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const cardWith = (name: string, ability = true) => ({ ...CARD, html: `<div class="atlas-sb-trait"><span class="sfx-sb-cast${ability ? ' is-ability' : ''}" data-spell="${name}"></span> x</div>` } as SheetCard);
+
+  it('rolls Esconder-se once against every creature\'s Perception DC; hidden, the next Strike gets Sneak Attack', async () => {
+    const w = world(undefined, 12, false, {
+      readCard: () => cardWith('Esconder-se / Esgueirar · 1 ação'),
+      readPlay: (token) => (token.name === 'Ogro' ? { perception: 6 } : { attacks: [{ name: 'Espada longa · 1 ação', desc: 'À distância; incremento 60 ft.' }], features: [{ name: 'Ataque Furtivo 1d6' }], skillsaves: { Furtividade: 7 } }),
+      onUse: (use) => Promise.resolve(use.step === 'plan' ? { plan: { kind: 'self', name: 'Esconder-se' } } : { done: true }),
+    });
+    w.send({ v: 1, type: 'sheet-use', tokenId: 'hero', useId: 'u1', name: 'Esconder-se / Esgueirar · 1 ação', step: 'cast' });
+    await flush();
+    expect(w.rolls).toEqual(['1d20+7']);
+    w.send(ATTACK);
+    w.send({ v: 1, type: 'sheet-roll', tokenId: 'hero', roll: { kind: 'card', index: 1, text: '1d8+4' } });
+    expect(w.rolls.at(-1)).toBe('1d8+4+1d6');
+  });
+
+  it('rolls a spell attack against the AC and its damage on a hit', async () => {
+    const w = world(undefined, 12, false, {
+      readCard: () => cardWith('Raio de Gelo', false),
+      readPlay: (token) => (token.name === 'Ogro' ? {} : { spellattack: 7 }),
+      onUse: (use) => Promise.resolve(use.step === 'plan' ? { plan: { kind: 'target', name: 'Raio de Gelo', count: 1 } } : { done: true }),
+    });
+    w.send({ v: 1, type: 'sheet-use', tokenId: 'hero', useId: 'u1', name: 'Raio de Gelo', step: 'cast', targets: ['ogre'] });
+    await flush();
+    // 12 + 7 = 19 against AC 18: a hit.
+    expect(w.rolls).toEqual(['1d20+7', '2d4']);
+    expect(w.asked()).toBe(true);
+  });
+
+  it('heals the living up to their maximum', async () => {
+    let applied = false;
+    const w = world(undefined, 12, false, {
+      readCard: () => cardWith('Curar · 1 a 3 ações'),
+      readPlay: (token) => (token.name === 'Ogro' ? { keywords: ['Gigante'] } : { spelldc: 17 }),
+      onUse: (use) => Promise.resolve(use.step === 'plan' ? { plan: { kind: 'target', name: 'Curar', count: 1 } } : { done: true }),
+      askSaveDamage: (_ability, _rows, answer, kind) => { applied = kind === 'heal'; answer(true); return { hide: () => undefined }; },
+    });
+    (w.tokens.ogre as { resources: { hp: { current: number } } }).resources.hp.current = 25;
+    w.send({ v: 1, type: 'sheet-use', tokenId: 'hero', useId: 'u1', name: 'Curar · 1 a 3 ações', step: 'cast', targets: ['ogre'] });
+    await flush();
+    expect(w.rolls).toEqual(['1d8+8']);
+    expect(applied).toBe(true);
+    expect(w.setHp).toHaveBeenCalledWith('v1', 'ogre', 30);
   });
 });
