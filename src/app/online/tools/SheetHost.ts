@@ -714,6 +714,19 @@ export class SheetHost implements SessionHandler {
   }
 
   /**
+   * A token of the party (an ally who flanks with a player's): one a player controls, or a player character's though no
+   * one plays it now (its sheet among the collection's characters, or marked so in Atlas).
+   */
+  private isPartyMember(id: string, token: TokenEntity): boolean {
+    if (this.options.control.playersOf(id).length > 0) return true;
+    if ((token as { playerCharacter?: unknown }).playerCharacter === true) return true;
+    const path = (token as { statblockPath?: unknown }).statblockPath;
+    if (typeof path === 'string' && /(^|\/)characters\//i.test(path)) return true;
+    const template = isCharacter(token) ? this.options.readPlay?.(token)?.['atlas-template'] : undefined;
+    return typeof template === 'string' && /personagem|character|pc\b/i.test(template);
+  }
+
+  /**
    * Why `target` is off-guard to the attacker, or null: a condition of its own (prone, grabbed, off-guard marked by the
    * GM), or, in melee, flanked by the attacker and a player's token that can act within 5 ft of it.
    */
@@ -731,7 +744,7 @@ export class SheetHost implements SessionHandler {
     if (!grid || !(grid.size > 0)) return null;
     const placed = (token: TokenEntity): { x: number; y: number; size: number } => ({ x: token.x, y: token.y, size: Number((token as { size?: unknown }).size) || 1 });
     for (const [id, ally] of Object.entries(tokens)) {
-      if (id === attackerId || ally === target || !isCharacter(ally) || this.options.control.playersOf(id).length === 0) continue;
+      if (id === attackerId || ally === target || !isCharacter(ally) || !this.isPartyMember(id, ally)) continue;
       if (offGuardByConditions((ally as { conditions?: unknown }).conditions) && /unconscious|dying|paralyzed|restrained/.test(JSON.stringify((ally as { conditions?: unknown }).conditions))) continue;
       const feet = this.feetBetween(ally, target, sent);
       if (feet === null || feet > 5) continue;

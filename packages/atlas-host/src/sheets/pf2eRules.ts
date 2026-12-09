@@ -246,13 +246,6 @@ export const CHECK_RULES: Readonly<Record<string, CheckRule>> = {
       0: 'O personagem fica desprevenido contra os ataques corpo a corpo do alvo até o fim do próximo turno dele (aplique à mão).',
     },
   },
-  'esconder-se / esgueirar': {
-    skill: 'Furtividade', against: 'perception', melee: false, versus: 'observers',
-    notes: {
-      3: 'Escondido dele: o alvo fica desprevenido contra o próximo Golpe do personagem.',
-      2: 'Escondido dele: o alvo fica desprevenido contra o próximo Golpe do personagem.',
-    },
-  },
 };
 
 // ---------- spell attacks and healing (Usar) ----------
@@ -304,7 +297,8 @@ export interface Feint { critical: boolean; at: TurnMark | null; time: number }
 
 /** Whether a feint still holds now; without a fight, for a minute. `mine`: the feinter's place in the order. */
 export function feintHolds(feint: Feint, now: TurnMark | null, mine: number, time: number): boolean {
-  if (!feint.at || !now) return time - feint.time <= 60_000;
+  // Outside a fight (or where the order can't be read): a success for 2 minutes, a critical success for 10.
+  if (!feint.at || !now) return time - feint.time <= (feint.critical ? 10 : 2) * 60_000;
   if (!feint.critical) return now.round === feint.at.round && now.turn === feint.at.turn;
   if (now.round === feint.at.round) return true;
   return now.round === feint.at.round + 1 && (mine < 0 || now.turn <= mine);

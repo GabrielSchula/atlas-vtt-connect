@@ -318,6 +318,14 @@ describe('Strikes: the damage the rules add', () => {
     expect(c.rolls[1]).toBe('(1d8+4+1d6)*2+1d8');
   });
 
+  it('counts a player character no one plays now as a flanking ally', () => {
+    const f = world(undefined, 12, false, { readPlay: () => NIX });
+    f.tokens.ally = { id: 'ally', kind: 'character', x: 125, y: 25, size: 1, name: 'Seraphine', resources: {}, statblockPath: 'atlas-vtt/collections/Era das Cinzas/characters/Seraphine.md' };
+    f.send(ATTACK);
+    f.send(DAMAGE);
+    expect(f.rolls[1]).toBe('1d8+4+1d6');
+  });
+
   it('adds it when a player\'s token flanks with the attacker, and not otherwise', () => {
     const w = world(undefined, 12, false, { readPlay: () => NIX });
     w.send(ATTACK);
@@ -413,18 +421,15 @@ describe('Usar: checks, spell attacks and healing', () => {
   const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
   const cardWith = (name: string, ability = true) => ({ ...CARD, html: `<div class="atlas-sb-trait"><span class="sfx-sb-cast${ability ? ' is-ability' : ''}" data-spell="${name}"></span> x</div>` } as SheetCard);
 
-  it('rolls Esconder-se once against every creature\'s Perception DC; hidden, the next Strike gets Sneak Attack', async () => {
+  it('rolls nothing for Esconder-se: the GM rules who sees the character', async () => {
     const w = world(undefined, 12, false, {
       readCard: () => cardWith('Esconder-se / Esgueirar · 1 ação'),
-      readPlay: (token) => (token.name === 'Ogro' ? { perception: 6 } : { attacks: [{ name: 'Espada longa · 1 ação', desc: 'À distância; incremento 60 ft.' }], features: [{ name: 'Ataque Furtivo 1d6' }], skillsaves: { Furtividade: 7 } }),
+      readPlay: () => ({ skillsaves: { Furtividade: 7 } }),
       onUse: (use) => Promise.resolve(use.step === 'plan' ? { plan: { kind: 'self', name: 'Esconder-se' } } : { done: true }),
     });
     w.send({ v: 1, type: 'sheet-use', tokenId: 'hero', useId: 'u1', name: 'Esconder-se / Esgueirar · 1 ação', step: 'cast' });
     await flush();
-    expect(w.rolls).toEqual(['1d20+7']);
-    w.send(ATTACK);
-    w.send({ v: 1, type: 'sheet-roll', tokenId: 'hero', roll: { kind: 'card', index: 1, text: '1d8+4' } });
-    expect(w.rolls.at(-1)).toBe('1d8+4+1d6');
+    expect(w.rolls).toEqual([]);
   });
 
   it('rolls a spell attack against the AC and its damage on a hit', async () => {
