@@ -118,10 +118,17 @@ function requests(options: { locked?: boolean; held?: boolean; far?: boolean } =
 }
 
 describe('door requests', () => {
-  it('ask the GM, and turn the door only when the GM allows', () => {
+  it('turn a door that is not locked at once, without asking the GM', () => {
     const { asks, toggle, request } = requests();
     request();
-    expect(asks.map(({ question }) => question)).toEqual([{ player: 'Ana', opening: true, locked: false }]);
+    expect(asks).toEqual([]);
+    expect(toggle).toHaveBeenCalledWith('v1', 'w1', false);
+  });
+
+  it('ask the GM for a locked door, and turn it only when the GM allows', () => {
+    const { asks, toggle, request } = requests({ locked: true });
+    request();
+    expect(asks.map(({ question }) => question)).toEqual([{ player: 'Ana', opening: true, locked: true }]);
     expect(toggle).not.toHaveBeenCalled();
     asks[0]!.answer(true);
     expect(toggle).toHaveBeenCalledWith('v1', 'w1', true);
@@ -135,7 +142,7 @@ describe('door requests', () => {
 
   it('are taken only for a door the player was sent, on the scene they have, once while the GM has not answered', () => {
     vi.useFakeTimers();
-    const { asks, request } = requests();
+    const { asks, request } = requests({ locked: true });
     request({ ...OPENING, x1: 201 });
     request(OPENING, 'other-scene');
     expect(asks).toEqual([]);
@@ -148,9 +155,10 @@ describe('door requests', () => {
   });
 
   it('are dropped for a door over two squares from every token the player controls', () => {
-    const { asks, request } = requests({ far: true });
+    const { asks, toggle, request } = requests({ far: true });
     request();
     expect(asks).toEqual([]);
+    expect(toggle).not.toHaveBeenCalled();
   });
 
   it('tell the GM a door is locked, and turn nothing once the GM\'s Atlas is on another map', () => {
@@ -159,12 +167,12 @@ describe('door requests', () => {
     expect(locked.asks[0]?.question.locked).toBe(true);
     const away = requests({ held: false });
     away.request();
-    away.asks[0]!.answer(true);
+    expect(away.asks).toEqual([]);
     expect(away.toggle).not.toHaveBeenCalled();
   });
 
   it('take a waiting question away when its player leaves, or the session stops', () => {
-    const { doors, asks, request } = requests();
+    const { doors, asks, request } = requests({ locked: true });
     request();
     doors.playersChanged([]);
     expect(asks[0]?.hidden).toBe(true);

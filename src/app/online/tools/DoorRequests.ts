@@ -1,10 +1,11 @@
 /**
- * Players asking to open or close a door (`door-request`), which the GM allows or denies. A request is taken only for a
+ * Players opening or closing a door (`door-request`). Fork: a door that is not locked turns at once, without asking; a
+ * locked door is a question for the GM, who allows or denies it. A request is taken only for a
  * door the sender was sent (`PlayerScene.doors`, so one they see) on the scene they have, within reach of one of the
  * tokens they control (`doorReach`), at most
  * `DOOR_REQUESTS_PER_SECOND` a second, and one waiting answer per door at a time. The GM gets a notice; on Allow the
  * door is found again in the scene the GM's view shows now and turned through Atlas's own store (a locked door is
- * unlocked first: the GM allowed it). Nothing changes without the GM's Allow. Secret doors, which have no badge on
+ * unlocked first: the GM allowed it). A locked door never changes without the GM's Allow. Secret doors, which have no badge on
  * Atlas's player window, are never asked for. A `GmSession` handler.
  */
 import type { SessionHandler, SessionPlayer } from '../GmSession';
@@ -90,8 +91,16 @@ export class DoorRequests implements SessionHandler {
     if (!doorInReach(door, mine, scene.map.cellSize)) return;
     const key = keyOf(scene.sceneId, door);
     if (this.waiting.has(key)) return;
-    // Players are never told a door is locked (Atlas shows them no lock); the GM is.
-    const locked = this.wallAt(slot.sceneId, message)?.locked === true;
+    // Fork: the door as the GM's view holds it now; none (the GM's Atlas is on another map) turns nothing.
+    const now = this.wallAt(slot.sceneId, message);
+    if (!now) return;
+    // Fork: a door that is not locked the player opens or closes themselves, as they would at the table.
+    if (!now.locked) {
+      this.options.doors.toggle(slot.tab.viewId, now.id, false);
+      return;
+    }
+    // A locked door asks the GM (who is told it is locked).
+    const locked = true;
     const question = this.options.ask({ player: player.name, opening: !door.open, locked }, (allow) => {
       this.waiting.delete(key);
       const wall = allow ? this.wallAt(slot.sceneId, message) : null;
