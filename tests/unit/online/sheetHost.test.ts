@@ -36,6 +36,11 @@ function world(readCard?: (token: { name?: unknown }) => SheetCard | null | unde
     token.conditionValues = { ...token.conditionValues, [id]: value };
     return true;
   });
+  const restAnswers: Array<(allow: boolean) => void> = [];
+  const askRest = vi.fn((_question: unknown, answer: (allow: boolean) => void) => {
+    restAnswers.push(answer);
+    return { hide: () => undefined };
+  });
   const host = new SheetHost({
     session: {
       use: (h: SessionHandler) => { handler = h; return () => { handler = null; }; },
@@ -59,6 +64,7 @@ function world(readCard?: (token: { name?: unknown }) => SheetCard | null | unde
       editPlay: async (_token: unknown, change: (fm: Record<string, unknown>) => boolean) => change(frontmatter),
       setHp,
       setCondition,
+      askRest,
     } : {}),
   });
   host.start();
@@ -68,7 +74,7 @@ function world(readCard?: (token: { name?: unknown }) => SheetCard | null | unde
     for (const listener of slotListeners) listener({ kind: 'projected', slot: { sceneId: 's1' } } as never);
     await Promise.resolve();
   };
-  return { host, control, sent, tokens, shown, sheetsFor, project, rollFor, setHp, setCondition, frontmatter, handler: () => handler! };
+  return { host, control, sent, tokens, shown, sheetsFor, project, rollFor, setHp, setCondition, askRest, restAnswers, frontmatter, handler: () => handler! };
 }
 
 describe('players\' own sheets', () => {
@@ -82,12 +88,43 @@ describe('players\' own sheets', () => {
     w.control.set('hero', 'p1', true);
     expect(w.sheetsFor('p1').at(-1)?.[0]?.play?.conditions).toContainEqual({ id: 'pathfinder2e-dying', name: 'Morrendo', value: 2 });
     w.handler().onMessage?.(ANA, { v: 1, type: 'sheet-edit', tokenId: 'hero', edit: { op: 'rest' } });
+    // A rest waits for the GM's Allow.
+    expect(w.askRest).toHaveBeenCalledWith({ player: 'Ana', character: expect.any(String), kind: 'rest' }, expect.any(Function));
+    await Promise.resolve();
+    expect(w.setHp).not.toHaveBeenCalled();
+    w.restAnswers[0]!(true);
     await vi.waitFor(() => expect(w.setHp).toHaveBeenCalledWith(expect.any(String), 'hero', 11));
     expect((w.frontmatter.usos as Array<{ used: number }>)[0]?.used).toBe(0);
     expect(w.setCondition).toHaveBeenCalledWith('v1', 'hero', 'drained', 1);
     expect(w.setCondition).toHaveBeenCalledWith('v1', 'hero', 'doomed', 0);
     w.handler().onMessage?.(ANA, { v: 1, type: 'sheet-edit', tokenId: 'hero', edit: { op: 'dying', value: 3 } });
     await vi.waitFor(() => expect(w.setCondition).toHaveBeenCalledWith('v1', 'hero', 'dying', 3));
+  });
+
+  it('takes a step of Dying only one at a time, and a denied rest changes nothing', async () => {
+    vi.useFakeTimers();
+    const w = world(undefined, '+5 to hit.', true);
+    w.frontmatter.descanso = 4;
+    const hero = w.tokens.hero as { conditions: string[]; conditionValues: Record<string, number> };
+    hero.conditions = ['pathfinder2e-dying'];
+    hero.conditionValues = { 'pathfinder2e-dying': 1 };
+    w.control.set('hero', 'p1', true);
+    w.handler().onMessage?.(ANA, { v: 1, type: 'sheet-edit', tokenId: 'hero', edit: { op: 'dying', value: 4 } });
+    await vi.advanceTimersByTimeAsync(1_000);
+    w.handler().onMessage?.(ANA, { v: 1, type: 'sheet-edit', tokenId: 'hero', edit: { op: 'dying', value: 0 } });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(w.setCondition).toHaveBeenCalledTimes(1);
+    expect(w.setCondition).toHaveBeenCalledWith('v1', 'hero', 'dying', 0);
+    // Not dying and not down: no Dying at all.
+    hero.conditions = [];
+    w.handler().onMessage?.(ANA, { v: 1, type: 'sheet-edit', tokenId: 'hero', edit: { op: 'dying', value: 1 } });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(w.setCondition).toHaveBeenCalledTimes(1);
+    w.handler().onMessage?.(ANA, { v: 1, type: 'sheet-edit', tokenId: 'hero', edit: { op: 'rest' } });
+    w.restAnswers[0]!(false);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(w.setHp).not.toHaveBeenCalled();
+    vi.useRealTimers();
   });
   it('lets the GM give a described item only to an assigned character', async () => {
     const w = world(undefined, '+5 to hit. Hit: 1d8 + 3.', true);

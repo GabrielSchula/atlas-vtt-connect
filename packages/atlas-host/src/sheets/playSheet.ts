@@ -219,14 +219,12 @@ export function applySheetEdit(fm: Rec, edit: SheetEdit, hp: { current: number; 
       return Math.min(hp.max, hp.current + gain);
     }
     case 'refocus': {
+      // Refocus (Player Core): 10 minutes give back one Focus Point, not all of them.
       if (!Array.isArray(fm.usos)) return false;
-      let found = false;
-      for (const entry of fm.usos) {
-        if (!isObject(entry) || clean(entry.name, PLAY_LIMITS.itemName) !== 'Ponto de foco') continue;
-        entry.used = 0;
-        found = true;
-      }
-      return found ? null : false;
+      const entry: unknown = (fm.usos as unknown[]).find((each) => isObject(each) && clean(each.name, PLAY_LIMITS.itemName) === 'Ponto de foco' && count(each.used, 99) > 0);
+      if (!isObject(entry)) return false;
+      entry.used = count(entry.used, 99) - 1;
+      return null;
     }
     case 'dying': return null;
     case 'notes':

@@ -83,6 +83,11 @@ export interface SheetHostOptions {
   addCondition?(viewId: string, tokenId: string, slug: string, value?: number): boolean;
   /** Sets an exact PF2e condition value on the GM's token; zero clears it. */
   setCondition?(viewId: string, tokenId: string, slug: string, value: number): boolean;
+  /**
+   * Fork: asks the GM to allow a player's rest (8 hours) or Refocus (10 minutes) from their sheet; `answer` runs once.
+   * Without it neither is taken: a rest heals and gives back every use, never the player's own call.
+   */
+  askRest?(question: { player: string; character: string; kind: 'rest' | 'refocus' }, answer: (allow: boolean) => void): { hide(): void };
   /** Fork: asks the GM to roll the targets' saves against a player's spell or ability. */
   askSave?(question: { player: string; ability: string; save: string; targets: readonly string[]; damage: number | null }, answer: (roll: boolean) => void): { hide(): void };
   /** Fork: each target's save and its share of the damage; the GM applies it or not. */
@@ -963,6 +968,11 @@ export class SheetHost implements SessionHandler {
     this.attackLimit.retain(known);
     this.useLimit.retain(known);
     for (const [id, pending] of this.pending) if (!known.has(pending.playerId)) this.pending.delete(id);
+    for (const [key, ask] of this.restAsks) {
+      if (known.has(ask.playerId)) continue;
+      ask.hide();
+      this.restAsks.delete(key);
+    }
   }
 
   /**
@@ -974,13 +984,21 @@ export class SheetHost implements SessionHandler {
     const editPlay = this.options.editPlay ? this.options.editPlay.bind(this.options) : null;
     const setHp = this.options.setHp ? this.options.setHp.bind(this.options) : null;
     if (!editPlay || !control.controls(player.playerId, tokenId) || !this.editLimit.allow(player.playerId, this.now())) return;
+    const refresh = (): void => {
+      this.sent.delete(player.playerId);
+      this.sendIfChanged(player.playerId);
+    };
     const run = async (): Promise<void> => {
       const scene = this.sceneOf(player.playerId);
       const slot = this.options.projection.slotOf(player.playerId);
       const token = scene?.snapshot.objects.tokens[tokenId];
-      if (!scene || !slot || !isCharacter(token) || !Object.hasOwn(scene.shown, tokenId)) return;
+      if (!scene || !slot || !isCharacter(token) || !Object.hasOwn(scene.shown, tokenId) || !control.controls(player.playerId, tokenId)) return;
       if (edit.op === 'dying') {
-        this.options.setCondition?.(slot.tab.viewId, tokenId, 'dying', edit.value);
+        // Fork: a step of a recovery check (one up or down), and only while the character is down or dying already.
+        const id = 'pathfinder2e-dying';
+        const now = token.conditions?.includes(id) ? (token.conditionValues?.[id] ?? 1) : 0;
+        const down = tokenHp(token)?.current === 0;
+        if ((now === 0 && !down) || Math.abs(edit.value - now) > 1 || this.options.setCondition?.(slot.tab.viewId, tokenId, 'dying', edit.value) !== true) refresh();
         return;
       }
       const hp = tokenHp(token);
@@ -1003,15 +1021,32 @@ export class SheetHost implements SessionHandler {
       }
       // A written note reaches the player when Obsidian has read it again (`onStatblocksChanged`), a token's hit points
       // with the next projection; a refused edit puts their page back as it was now.
-      if (!written && !hpChanged) {
-        this.sent.delete(player.playerId);
-        this.sendIfChanged(player.playerId);
-      }
+      if (!written && !hpChanged) refresh();
     };
-    this.editing = this.editing.then(run).catch((error: unknown) => {
-      console.warn('[Atlas VTT Connect] Could not change a sheet for a player:', error);
-    });
+    const queue = (): void => {
+      this.editing = this.editing.then(run).catch((error: unknown) => {
+        console.warn('[Atlas VTT Connect] Could not change a sheet for a player:', error);
+      });
+    };
+    // Fork: a rest or a Refocus only with the GM's Allow (one question per character at a time).
+    if (edit.op === 'rest' || edit.op === 'refocus') {
+      const ask = this.options.askRest?.bind(this.options);
+      const key = `${player.playerId}|${tokenId}`;
+      const token = this.sceneOf(player.playerId)?.snapshot.objects.tokens[tokenId];
+      if (!ask || this.restAsks.has(key) || !isCharacter(token)) return refresh();
+      const question = ask({ player: player.name, character: displayName(token) ?? 'personagem', kind: edit.op }, (allow) => {
+        this.restAsks.delete(key);
+        if (allow) queue();
+        else refresh();
+      });
+      this.restAsks.set(key, { playerId: player.playerId, hide: () => question.hide() });
+      return;
+    }
+    queue();
   }
+
+  /** Fork: the rests and Refocus waiting for the GM's answer, by player and character. */
+  private readonly restAsks = new Map<string, { playerId: string; hide(): void }>();
 
   /** Gives an item from the GM's session panel to one assigned character, through the same note writer as sheet edits. */
   grantItem(playerId: string, tokenId: string, item: Extract<SheetEdit, { op: 'item-add' }>): Promise<boolean> {

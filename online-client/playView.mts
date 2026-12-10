@@ -160,13 +160,13 @@ export function playContent(tokenId: string, play: PlayState, doc: Document, sen
       const recovery = el('section', 'play-recovery');
       recovery.append(el('h3', '', 'Recuperação'));
       if ((play.restHp ?? 0) > 0 && play.hp) {
-        recovery.append(button(`Descansar 8 h · +${play.restHp} PV`, 'Aplicar descanso de oito horas', () => {
+        recovery.append(button(`Descansar 8 h · +${play.restHp} PV`, 'Pedir ao mestre um descanso de oito horas', () => {
           send({ op: 'rest' });
         }, 'play-recovery-button'));
-        recovery.append(el('p', 'play-condition-note', 'Recupera usos e reduz Drenado e Condenado em 1.'));
+        recovery.append(el('p', 'play-condition-note', 'Pede ao mestre. Recupera usos e reduz Drenado e Condenado em 1.'));
       }
       if (play.uses.some((use) => use.name === 'Ponto de foco')) {
-        recovery.append(button('Recarregar Foco · 10 min', 'Recuperar pontos de foco', () => {
+        recovery.append(button('Recarregar Foco · 10 min', 'Pedir ao mestre para recuperar 1 ponto de foco', () => {
           send({ op: 'refocus' });
         }, 'play-recovery-button'));
       }

@@ -12,6 +12,7 @@ import { MeasureHost } from '../tools/MeasureHost';
 import { DoorRequests, type DoorToggle } from '../tools/DoorRequests';
 import { showAttackNotice, showDamageNotice, showSaveDamageNotice, showSaveNotice } from '../ui/attackNotices';
 import { showDoorRequestNotice } from '../ui/doorRequestNotice';
+import { showRestRequestNotice } from '../ui/restRequestNotice';
 import type { StockMeasures } from '../../../connect/stockMeasures';
 import type { SheetCard } from '../../../../packages/atlas-host/src/sheets/sheetCards';
 
@@ -144,6 +145,7 @@ export function sheetHostPart(atlas: Pick<AtlasExtension, 'rules'>, statblocks: 
     },
     askDamage: showDamageNotice,
     askSave: showSaveNotice,
+    askRest: showRestRequestNotice,
     askSaveDamage: showSaveDamageNotice,
     // Fork: a player's Usar / Conjurar, done by Combat+ through the same vault plugin; it answers a promise in `answer`.
     onUse: (use) => {

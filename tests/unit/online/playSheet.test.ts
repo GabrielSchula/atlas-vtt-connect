@@ -46,7 +46,10 @@ describe('playing part of a sheet', () => {
     (fm.usos as Array<{ used: number }>)[0]!.used = 2;
     expect(applySheetEdit(fm, { op: 'rest' }, { current: 20, max: 24 })).toBe(24);
     expect((fm.usos as Array<{ used: number }>)[0]!.used).toBe(0);
-    expect(applySheetEdit({ usos: [{ name: 'Ponto de foco', max: 1, used: 1 }] }, { op: 'refocus' }, null)).toBeNull();
+    const focus = { usos: [{ name: 'Ponto de foco', max: 3, used: 3 }] };
+    expect(applySheetEdit(focus, { op: 'refocus' }, null)).toBeNull();
+    expect(focus.usos[0]!.used).toBe(2);
+    expect(applySheetEdit({ usos: [{ name: 'Ponto de foco', max: 1, used: 0 }] }, { op: 'refocus' }, null)).toBe(false);
     expect(applySheetEdit({}, { op: 'rest' }, { current: 1, max: 10 })).toBe(false);
   });
 
