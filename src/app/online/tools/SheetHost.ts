@@ -10,7 +10,7 @@
  * rolled through the dice host as the player's roll, so a player rolls only what their sheet offers. A roll of a sheet
  * the player threw on Tabletop's board is named the same way (`rollLabel`).
  */
-import type { Character, DiceRollResult, ResourceDefinition, SceneSnapshot, TokenEntity } from '@atlas-vtt/api-types';
+import type { Character, ConditionDefinition, DiceRollResult, ResourceDefinition, SceneSnapshot, TokenEntity } from '@atlas-vtt/api-types';
 import type { TokenControl } from '../control/TokenControl';
 import type { SessionHandler, SessionPlayer } from '../GmSession';
 import type { ControlMessage } from '../protocol';
@@ -24,7 +24,7 @@ import type { SheetRollExtras } from './DiceHost';
 import { combinedSide, writtenSide } from '../../../../packages/atlas-shared/src/index';
 import { buildPlayerSheet } from '../../../../packages/atlas-host/src/sheets/templateSheets';
 import { cardRollFormula, type SheetCard } from '../../../../packages/atlas-host/src/sheets/sheetCards';
-import { applySheetEdit, PLAY_LIMITS, readPlayState, tokenHp, type SheetEdit } from '../../../../packages/atlas-host/src/sheets/playSheet';
+import { applySheetEdit, isSheetEdit, PLAY_LIMITS, readPlayState, tokenHp, type SheetEdit } from '../../../../packages/atlas-host/src/sheets/playSheet';
 import { attackFormula, DAMAGE_WAIT_MS, DEGREE_NAMES, degreeOf, rangeCheck, strikeRange, withPart, type AttackResult, type Degree } from '../../../../packages/atlas-host/src/sheets/strikes';
 import { cardUse, cleanUsePlan, isUseRefusal, type UseReply } from '../../../../packages/atlas-host/src/sheets/uses';
 import {
@@ -45,6 +45,7 @@ export interface SheetHostOptions {
   projection: Pick<SlotProjection, 'slotOf' | 'shownSnapshot' | 'audience' | 'onSlotChange'>;
   /** The resources of the collection holding the map at `mapPath`. */
   resources(mapPath: string | null): readonly ResourceDefinition[];
+  conditions?(mapPath: string | null): readonly ConditionDefinition[];
   /** The creature a token links (Fantasy Statblocks' shape, or a templated note's `TemplatedStatblock`), or null: none linked, or it cannot be read. */
   readStatblock(token: Character): unknown;
   /** Atlas's card of the token's stat block (`sheetCards.ts`); null or undefined where there is none (yet). */
@@ -80,6 +81,8 @@ export interface SheetHostOptions {
   monsterCasts?(listener: (cast: Record<string, unknown>) => void): () => void;
   /** Fork: gives a token one of Atlas's PF2e conditions ("unconscious", "enfeebled" 1) in a view. */
   addCondition?(viewId: string, tokenId: string, slug: string, value?: number): boolean;
+  /** Sets an exact PF2e condition value on the GM's token; zero clears it. */
+  setCondition?(viewId: string, tokenId: string, slug: string, value: number): boolean;
   /** Fork: asks the GM to roll the targets' saves against a player's spell or ability. */
   askSave?(question: { player: string; ability: string; save: string; targets: readonly string[]; damage: number | null }, answer: (roll: boolean) => void): { hide(): void };
   /** Fork: each target's save and its share of the damage; the GM applies it or not. */
@@ -976,8 +979,12 @@ export class SheetHost implements SessionHandler {
       const slot = this.options.projection.slotOf(player.playerId);
       const token = scene?.snapshot.objects.tokens[tokenId];
       if (!scene || !slot || !isCharacter(token) || !Object.hasOwn(scene.shown, tokenId)) return;
+      if (edit.op === 'dying') {
+        this.options.setCondition?.(slot.tab.viewId, tokenId, 'dying', edit.value);
+        return;
+      }
       const hp = tokenHp(token);
-      if (edit.op === 'hp' && (!hp || !setHp)) return;
+      if ((edit.op === 'hp' || edit.op === 'rest') && (!hp || !setHp)) return;
       let nextHp: number | null = null;
       const written = await editPlay(token, (frontmatter) => {
         const result = applySheetEdit(frontmatter, edit, hp);
@@ -986,6 +993,14 @@ export class SheetHost implements SessionHandler {
         return true;
       });
       const hpChanged = written && nextHp !== null && hp !== null && nextHp !== hp.current && setHp?.(slot.tab.viewId, tokenId, nextHp) === true;
+      if (written && edit.op === 'rest' && this.options.setCondition) {
+        for (const slug of ['drained', 'doomed'] as const) {
+          const id = `pathfinder2e-${slug}`;
+          if (!token.conditions?.includes(id)) continue;
+          const value = token.conditionValues?.[id] ?? 1;
+          this.options.setCondition(slot.tab.viewId, tokenId, slug, Math.max(0, value - 1));
+        }
+      }
       // A written note reaches the player when Obsidian has read it again (`onStatblocksChanged`), a token's hit points
       // with the next projection; a refused edit puts their page back as it was now.
       if (!written && !hpChanged) {
@@ -998,11 +1013,42 @@ export class SheetHost implements SessionHandler {
     });
   }
 
-  private playOf(token: Character): TokenSheet['play'] | undefined {
+  /** Gives an item from the GM's session panel to one assigned character, through the same note writer as sheet edits. */
+  grantItem(playerId: string, tokenId: string, item: Extract<SheetEdit, { op: 'item-add' }>): Promise<boolean> {
+    if (!isSheetEdit(item)) return Promise.resolve(false);
+    const run = async (): Promise<boolean> => {
+      if (!this.options.control.controls(playerId, tokenId)) return false;
+      const scene = this.sceneOf(playerId);
+      const token = scene?.snapshot.objects.tokens[tokenId];
+      if (!scene || !isCharacter(token) || !Object.hasOwn(scene.shown, tokenId) || !this.options.editPlay) return false;
+      const written = await this.options.editPlay(token, (frontmatter) => applySheetEdit(frontmatter, item, tokenHp(token)) !== false);
+      if (written) {
+        this.sent.delete(playerId);
+        this.sendIfChanged(playerId);
+      }
+      return written;
+    };
+    const result = this.editing.then(run).catch((error: unknown) => {
+      console.warn('[Atlas VTT Connect] Could not give an item to a player:', error);
+      return false;
+    });
+    this.editing = result;
+    return result;
+  }
+
+  private playOf(token: Character, mapPath: string): TokenSheet['play'] | undefined {
     if (!this.options.readPlay || !this.options.editPlay) return undefined;
     try {
       const frontmatter = this.options.readPlay(token);
-      return frontmatter ? readPlayState(frontmatter, tokenHp(token)) : undefined;
+      const definitions = this.options.conditions?.(mapPath || null) ?? [];
+      const ids = Array.isArray(token.conditions) ? token.conditions : [];
+      const values = token.conditionValues ?? {};
+      const conditions = ids.filter((id): id is string => typeof id === 'string').slice(0, 64).map((id) => ({
+        id: id.slice(0, 100),
+        name: (definitions.find((definition) => definition.id === id)?.name ?? id).slice(0, 100),
+        value: typeof values[id] === 'number' && Number.isInteger(values[id]) ? Math.max(0, Math.min(99, values[id])) : null,
+      }));
+      return frontmatter ? readPlayState(frontmatter, tokenHp(token), conditions) : undefined;
     } catch (error) {
       console.warn('[Atlas VTT Connect] Could not read the playing part of a sheet:', error);
       return undefined;
@@ -1073,7 +1119,7 @@ export class SheetHost implements SessionHandler {
       const token = scene.snapshot.objects.tokens[tokenId];
       if (!Object.hasOwn(scene.shown, tokenId) || !isCharacter(token)) continue;
       const card = this.cardOf(token);
-      const play = this.playOf(token);
+      const play = this.playOf(token, scene.mapPath);
       entries.push({ tokenId, name: displayName(token), resources: resourcesOf(token, definitions), sheet: this.sheetOf(token), ...(card ? { card } : {}), ...(play ? { play } : {}) });
       if (entries.length >= SHEET_LIMITS.tokens) break;
     }

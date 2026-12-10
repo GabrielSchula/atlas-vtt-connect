@@ -6,13 +6,16 @@
  * frontmatter of the note the token links.
  *
  * Frontmatter fields (the PF2e character template's): `usos` [{ name, max, used }], `items` [{ name, desc, qtd }],
- * `moedas` { pl, po, pp, pc }, `pv_temp`, `anotacoes`. Pure; the page bundles it too.
+ * `moedas` { pl, po, pp, pc }, `pv_temp`, `descanso`, `anotacoes`, `missoes`. Pure; the page bundles it too.
  */
 
 export const PLAY_LIMITS = {
   uses: 24,
   items: 80,
+  missions: 30,
+  missionDesc: 1000,
   itemName: 80,
+  itemDesc: 1200,
   notes: 4000,
   maxQty: 9999,
   maxCoins: 9_999_999,
@@ -33,6 +36,15 @@ export interface PlayUse {
 export interface PlayItem {
   name: string;
   qty: number;
+  /** Optional on the wire so a new player page still accepts an older GM. */
+  desc?: string;
+  category?: 'weapon' | 'equipment' | 'utility' | 'consumable';
+}
+
+export interface PlayMission {
+  name: string;
+  desc: string;
+  status: string;
 }
 
 export interface PlayState {
@@ -42,6 +54,10 @@ export interface PlayState {
   uses: PlayUse[];
   coins: Record<Coin, number>;
   items: PlayItem[];
+  missions?: PlayMission[];
+  conditions?: Array<{ id: string; name: string; value: number | null }>;
+  /** HP gained by the character template's eight-hour rest; absent in older templates. */
+  restHp?: number;
   notes: string;
 }
 
@@ -51,10 +67,13 @@ export type SheetEdit =
   | { op: 'temp'; value: number }
   | { op: 'use'; index: number; name: string; used: number }
   | { op: 'coin'; coin: Coin; value: number }
-  | { op: 'item-add'; name: string; qty: number }
+  | { op: 'item-add'; name: string; qty: number; desc?: string; category?: PlayItem['category'] }
   /** An item is named as well as placed: a list that changed meanwhile refuses the edit, never changes another item. */
   | { op: 'item-qty'; index: number; name: string; qty: number }
   | { op: 'item-remove'; index: number; name: string }
+  | { op: 'rest' }
+  | { op: 'refocus' }
+  | { op: 'dying'; value: number }
   | { op: 'notes'; text: string };
 
 type Rec = Record<string, unknown>;
@@ -84,7 +103,8 @@ export function tokenHp(token: unknown): { current: number; max: number } | null
 }
 
 /** What the player is sent of the note's frontmatter and the token's hit points. */
-export function readPlayState(frontmatter: unknown, hp: { current: number; max: number } | null): PlayState {
+export function readPlayState(frontmatter: unknown, hp: { current: number; max: number } | null,
+  conditions: PlayState['conditions'] = []): PlayState {
   const fm = isObject(frontmatter) ? frontmatter : {};
   const uses: PlayUse[] = [];
   if (Array.isArray(fm.usos)) {
@@ -98,19 +118,40 @@ export function readPlayState(frontmatter: unknown, hp: { current: number; max: 
   }
   const items: PlayItem[] = [];
   if (Array.isArray(fm.items)) {
+    const attacks: unknown[] = Array.isArray(fm.attacks) ? fm.attacks : [];
     for (const entry of fm.items) {
       const name = clean(isObject(entry) ? entry.name : entry, PLAY_LIMITS.itemName);
       if (!name) continue;
-      items.push({ name, qty: isObject(entry) && entry.qtd !== undefined ? count(entry.qtd, PLAY_LIMITS.maxQty) : 1 });
+      const explicit = isObject(entry) ? clean(entry.categoria ?? entry.category, 40).toLowerCase() : '';
+      const attack = attacks.find((value) => isObject(value) && clean(value.name, PLAY_LIMITS.itemName).toLowerCase().startsWith(name.toLowerCase()));
+      const description = isObject(entry) ? clean(entry.desc, PLAY_LIMITS.itemDesc) : '';
+      const category: PlayItem['category'] = explicit === 'arma' || explicit === 'weapon' ? 'weapon'
+        : explicit === 'consumível' || explicit === 'consumivel' || explicit === 'consumable' ? 'consumable'
+          : explicit === 'equipamento' || explicit === 'equipment' ? 'equipment'
+            : explicit === 'utilidade' || explicit === 'utility' ? 'utility'
+              : attack ? 'weapon' : /^(poção|pocao|elixir|bomba|pergaminho|ração|racao)\b/i.test(name) ? 'consumable'
+                : /^(armadura|escudo|cota|cami[sç]ão)\b/i.test(`${name} ${description}`) ? 'equipment' : 'utility';
+      items.push({ name, qty: isObject(entry) && entry.qtd !== undefined ? count(entry.qtd, PLAY_LIMITS.maxQty) : 1,
+        desc: description || (isObject(attack) ? clean(attack.desc, PLAY_LIMITS.itemDesc) : ''), category });
       if (items.length >= PLAY_LIMITS.items) break;
     }
   }
   const money = isObject(fm.moedas) ? fm.moedas : {};
   const coins = Object.fromEntries(COINS.map((coin) => [coin, count(money[coin], PLAY_LIMITS.maxCoins)])) as Record<Coin, number>;
+  const missions: PlayMission[] = [];
+  const writtenMissions = Array.isArray(fm.missoes) ? fm.missoes : Array.isArray(fm.missions) ? fm.missions : [];
+  for (const entry of writtenMissions) {
+    const name = clean(isObject(entry) ? entry.name ?? entry.nome : entry, PLAY_LIMITS.itemName);
+    if (!name) continue;
+    missions.push({ name, desc: isObject(entry) ? clean(entry.desc ?? entry.descricao, PLAY_LIMITS.missionDesc) : '',
+      status: isObject(entry) ? clean(entry.status, 40) : '' });
+    if (missions.length >= PLAY_LIMITS.missions) break;
+  }
   return {
     hp: hp ? { current: Math.max(0, Math.round(hp.current)), max: Math.max(0, Math.round(hp.max)) } : null,
     temp: count(fm.pv_temp, PLAY_LIMITS.maxHp),
-    uses, coins, items,
+    uses, coins, items, missions, conditions,
+    restHp: count(fm.descanso, PLAY_LIMITS.maxHp),
     notes: typeof fm.anotacoes === 'string' ? fm.anotacoes.slice(0, PLAY_LIMITS.notes) : '',
   };
 }
@@ -150,7 +191,7 @@ export function applySheetEdit(fm: Rec, edit: SheetEdit, hp: { current: number; 
     case 'item-add': {
       const list: unknown[] = Array.isArray(fm.items) ? fm.items : [];
       if (list.length >= PLAY_LIMITS.items) return false;
-      list.push({ name: edit.name, desc: '', qtd: edit.qty });
+      list.push({ name: edit.name, desc: edit.desc ?? '', qtd: edit.qty, ...(edit.category ? { categoria: edit.category } : {}) });
       fm.items = list;
       return null;
     }
@@ -168,6 +209,26 @@ export function applySheetEdit(fm: Rec, edit: SheetEdit, hp: { current: number; 
       fm.items = list;
       return null;
     }
+    case 'rest': {
+      if (!hp) return false;
+      const gain = count(fm.descanso, PLAY_LIMITS.maxHp);
+      if (gain < 1) return false;
+      if (Array.isArray(fm.usos)) {
+        for (const entry of fm.usos) if (isObject(entry) && count(entry.max, 99) >= 1) entry.used = 0;
+      }
+      return Math.min(hp.max, hp.current + gain);
+    }
+    case 'refocus': {
+      if (!Array.isArray(fm.usos)) return false;
+      let found = false;
+      for (const entry of fm.usos) {
+        if (!isObject(entry) || clean(entry.name, PLAY_LIMITS.itemName) !== 'Ponto de foco') continue;
+        entry.used = 0;
+        found = true;
+      }
+      return found ? null : false;
+    }
+    case 'dying': return null;
     case 'notes':
       fm.anotacoes = edit.text;
       return null;
@@ -184,9 +245,14 @@ export function isSheetEdit(value: unknown): value is SheetEdit {
     case 'temp': return isInt(value.value, 0, PLAY_LIMITS.maxHp);
     case 'use': return isInt(value.index, 0, PLAY_LIMITS.uses - 1) && name(value.name) && isInt(value.used, 0, 99);
     case 'coin': return (COINS as readonly unknown[]).includes(value.coin) && isInt(value.value, 0, PLAY_LIMITS.maxCoins);
-    case 'item-add': return name(value.name) && isInt(value.qty, 1, PLAY_LIMITS.maxQty);
+    case 'item-add': return name(value.name) && isInt(value.qty, 1, PLAY_LIMITS.maxQty)
+      && (value.desc === undefined || isText(value.desc, PLAY_LIMITS.itemDesc))
+      && (value.category === undefined || (typeof value.category === 'string' && ['weapon', 'equipment', 'utility', 'consumable'].includes(value.category)));
     case 'item-qty': return isInt(value.index, 0, PLAY_LIMITS.items - 1) && name(value.name) && isInt(value.qty, 0, PLAY_LIMITS.maxQty);
     case 'item-remove': return isInt(value.index, 0, PLAY_LIMITS.items - 1) && name(value.name);
+    case 'rest':
+    case 'refocus': return true;
+    case 'dying': return isInt(value.value, 0, 4);
     case 'notes': return isText(value.text, PLAY_LIMITS.notes);
     default: return false;
   }
@@ -201,6 +267,16 @@ export function isPlayState(value: unknown): value is PlayState {
     && value.uses.every((use) => isObject(use) && isText(use.name, PLAY_LIMITS.itemName) && isInt(use.max, 1, 99) && isInt(use.used, 0, use.max))
     && isObject(coins) && COINS.every((coin) => isInt(coins[coin], 0, PLAY_LIMITS.maxCoins))
     && Array.isArray(value.items) && value.items.length <= PLAY_LIMITS.items
-    && value.items.every((item) => isObject(item) && isText(item.name, PLAY_LIMITS.itemName) && isInt(item.qty, 0, PLAY_LIMITS.maxQty))
+    && value.items.every((item) => isObject(item) && isText(item.name, PLAY_LIMITS.itemName) && isInt(item.qty, 0, PLAY_LIMITS.maxQty)
+      && (item.desc === undefined || isText(item.desc, PLAY_LIMITS.itemDesc))
+      && (item.category === undefined || (typeof item.category === 'string' && ['weapon', 'equipment', 'utility', 'consumable'].includes(item.category))))
+    && (value.missions === undefined || (Array.isArray(value.missions) && value.missions.length <= PLAY_LIMITS.missions
+      && value.missions.every((mission) => isObject(mission) && isText(mission.name, PLAY_LIMITS.itemName)
+      && isText(mission.desc, PLAY_LIMITS.missionDesc) && isText(mission.status, 40))
+    ))
+    && (value.conditions === undefined || (Array.isArray(value.conditions) && value.conditions.length <= 64
+      && value.conditions.every((condition) => isObject(condition) && isText(condition.id, 100) && isText(condition.name, 100)
+        && (condition.value === null || isInt(condition.value, 0, 99)))))
+    && (value.restHp === undefined || isInt(value.restHp, 0, PLAY_LIMITS.maxHp))
     && isText(value.notes, PLAY_LIMITS.notes);
 }

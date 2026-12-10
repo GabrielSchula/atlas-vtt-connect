@@ -1,24 +1,71 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SheetView } from '../../../online-client/sheetView.mts';
 import { buildSheet, type TokenSheet } from '../../../packages/atlas-host/src/sheets/sheets';
+import { readPlayState } from '../../../packages/atlas-host/src/sheets/playSheet';
 
 let last: SheetView | null = null;
 
-function setup() {
+function setup(withEdit = false) {
   last?.dispose();
   document.body.replaceChildren();
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K): HTMLElementTagNameMap[K] => document.body.appendChild(document.createElement(tag));
   const parts = { panel: make('aside'), body: make('div'), tabs: make('div'), closeButton: make('button'), toggleButton: make('button') };
   const onRoll = vi.fn(() => true);
-  const view = new SheetView({ ...parts, onRoll });
+  const onEdit = vi.fn(() => true);
+  const view = new SheetView({ ...parts, onRoll, ...(withEdit ? { onEdit } : {}) });
   last = view;
-  return { view, onRoll, ...parts };
+  return { view, onRoll, onEdit, ...parts };
 }
 
 const sheet = buildSheet({ name: 'Anna', stats: [10, 16, 10, 10, 10, 10], actions: [{ name: 'Dagger', desc: '<b>x</b> +6 to hit. Hit: 1d4 + 4.' }] });
 const entry = (tokenId: string, name: string): TokenSheet => ({ tokenId, name, resources: [{ name: 'HP', current: 7, max: 12 }], sheet });
 
 describe('the sheet drawer', () => {
+  it('separates play tabs and shows item descriptions, missions and a consumable action', () => {
+    const t = setup(true);
+    const play = readPlayState({
+      items: [
+        { name: 'Espada longa', desc: 'Lâmina de aço.', categoria: 'arma' },
+        { name: 'Poção de cura', desc: 'Restaura pontos de vida.', qtd: 2, categoria: 'consumível' },
+      ],
+      missoes: [{ name: 'Salvar a prefeitura', desc: 'Retirar os moradores.', status: 'Ativa' }],
+    }, { current: 7, max: 12 });
+    t.view.receive([{ ...entry('a', 'Anna'), play }]);
+    t.toggleButton.click();
+    expect(t.body.textContent).toContain('Pontos de vida');
+    const tab = (label: string) => [...t.body.querySelectorAll<HTMLButtonElement>('.sheet-face')]
+      .find((button) => button.textContent === label)!;
+    expect([...t.body.querySelectorAll('.sheet-face')].map((button) => button.textContent)).toEqual([
+      'Combate', 'Ficha', 'Armas', 'Equipamento', 'Utilidades', 'Anotações', 'Missões',
+    ]);
+    tab('Armas').click();
+    expect(t.body.textContent).toContain('Lâmina de aço.');
+    expect(t.body.textContent).not.toContain('Poção de cura');
+    tab('Utilidades').click();
+    expect(t.body.textContent).toContain('Restaura pontos de vida.');
+    [...t.body.querySelectorAll<HTMLButtonElement>('.play-consume')][0]!.click();
+    expect(t.onEdit).toHaveBeenLastCalledWith('a', { op: 'item-qty', index: 1, name: 'Poção de cura', qty: 1 });
+    tab('Missões').click();
+    expect(t.body.textContent).toContain('Retirar os moradores.');
+  });
+
+  it('shows dying from the token and requests rest and refocus through the host', () => {
+    const t = setup(true);
+    const play = readPlayState({ descanso: 5, usos: [{ name: 'Ponto de foco', max: 2, used: 1 }] },
+      { current: 0, max: 20 }, [{ id: 'pathfinder2e-dying', name: 'Morrendo', value: 2 }]);
+    t.view.receive([{ ...entry('a', 'Anna'), play }]);
+    t.toggleButton.click();
+    expect(t.body.textContent).toContain('Morrendo 2');
+    t.body.querySelector<HTMLButtonElement>('[aria-label="Aumentar Morrendo"]')!.click();
+    expect(t.onEdit).toHaveBeenLastCalledWith('a', { op: 'dying', value: 3 });
+    const recovery = [...t.body.querySelectorAll<HTMLButtonElement>('.play-recovery-button')];
+    expect(recovery).toHaveLength(2);
+    recovery[0]!.click();
+    expect(t.onEdit).toHaveBeenLastCalledWith('a', { op: 'rest' });
+    recovery[1]!.click();
+    expect(t.onEdit).toHaveBeenLastCalledWith('a', { op: 'refocus' });
+  });
+
   it("shows Atlas's card where the GM sent one, its dice links asking the GM to roll, without the numbers the token's bars show", () => {
     const t = setup();
     t.view.receive([{

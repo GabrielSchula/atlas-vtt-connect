@@ -11,7 +11,7 @@ import { toolIconUrl, type ToolIconName } from '../src/app/online/page/toolIcons
 import { iconElement } from './icons.mts';
 import { renderCard } from './cardView.mts';
 import { askModifier, wantsModifier } from './modifierDialog.mts';
-import { playContent } from './playView.mts';
+import { playContent, type PlayTab } from './playView.mts';
 import type { SheetEdit } from '../packages/atlas-host/src/sheets/playSheet';
 
 export interface SheetViewOptions {
@@ -24,7 +24,7 @@ export interface SheetViewOptions {
   toggleButton: HTMLButtonElement;
   /** Asks the GM to roll on the sheet of `tokenId`; false when it could not be sent. */
   onRoll(tokenId: string, roll: SheetRollRef): boolean;
-  /** Asks the GM to change the playing part of the sheet of `tokenId`; without it the Mesa tab is not offered. */
+  /** Asks the GM to change the playing part of the sheet of `tokenId`; without it the play tabs are not offered. */
   onEdit?(tokenId: string, edit: SheetEdit): boolean;
   /** Fork: a Usar / Conjurar button of the card (`useView.mts`); without it they stay as they are. */
   /** `bonus`: the modifier chosen with Ctrl (Cmd on a Mac), 0 without it. */
@@ -60,8 +60,8 @@ const formatNumber = (value: number): string => (Number.isInteger(value) ? Strin
 export class SheetView {
   private entries: readonly TokenSheet[] = [];
   private picked: string | null = null;
-  /** Which face of the sheet shows: Atlas's card (Ficha) or what the player keeps up at the table (Mesa). */
-  private face: 'sheet' | 'play' = 'play';
+  /** The section of the character sheet the player is reading. */
+  private face: PlayTab | 'sheet' = 'combat';
   /** A sheet arrived while the player was typing in it: drawn once they leave the field. */
   private renderLater = false;
   private open = false;
@@ -240,7 +240,10 @@ export class SheetView {
     if (entry?.play && onEdit) {
       const faces = this.el('div', 'sheet-faces');
       faces.setAttribute('role', 'tablist');
-      for (const [face, label] of [['play', 'Mesa'], ['sheet', 'Ficha']] as const) {
+      for (const [face, label] of [
+        ['combat', 'Combate'], ['sheet', 'Ficha'], ['weapons', 'Armas'], ['equipment', 'Equipamento'],
+        ['utilities', 'Utilidades'], ['notes', 'Anotações'], ['missions', 'Missões'],
+      ] as const) {
         const tab = this.el('button', 'sheet-face', label);
         tab.type = 'button';
         tab.setAttribute('role', 'tab');
@@ -251,8 +254,8 @@ export class SheetView {
         });
         faces.append(tab);
       }
-      if (this.face === 'play') {
-        body.replaceChildren(faces, playContent(entry.tokenId, entry.play, body.ownerDocument, (edit) => onEdit(entry.tokenId, edit)));
+      if (this.face !== 'sheet') {
+        body.replaceChildren(faces, playContent(entry.tokenId, entry.play, body.ownerDocument, (edit) => onEdit(entry.tokenId, edit), this.face));
         return;
       }
       body.replaceChildren(faces);

@@ -5,6 +5,7 @@ import { LabelTooltip } from '../../ui/primitives/LabelTooltip';
 import type { TokenControl } from '../control/TokenControl';
 import type { SessionPlayer } from '../GmSession';
 import type { OnlineSessionService } from '../OnlineSessionService';
+import { PLAY_LIMITS, type PlayItem } from '../../../../packages/atlas-host/src/sheets/playSheet';
 import type { JoinIdentity } from '../sharing/people/IdentityDesk';
 import {
   KNOWN_PERSON_MARK, NEW_PERSON_MARK, OBSIDIAN_PLAYER_LABEL, REMOVE_PLAYER_LABEL, linkToLabel, otherClientWarning, sameNameWarning,
@@ -12,7 +13,8 @@ import {
 import type { PresentedSceneSummaries } from '../ui/presentedSceneSummary';
 import { usePresentedSceneSummary, useTokenControlVersion } from './useOnlineState';
 
-export type PlayerListService = Pick<OnlineSessionService, 'allow' | 'deny' | 'kick' | 'link' | 'linkPlaceholder'>;
+export type PlayerListService = Pick<OnlineSessionService, 'allow' | 'deny' | 'kick' | 'link' | 'linkPlaceholder'>
+  & Partial<Pick<OnlineSessionService, 'giveItem'>>;
 
 interface OnlinePlayerListProps {
   players: readonly SessionPlayer[];
@@ -56,6 +58,44 @@ function SameNameRow({ identity, onLink }: { identity: JoinIdentity | null; onLi
     <div className="atlas-connect-panel__player-row atlas-connect-panel__same-name">
       <span className="atlas-connect-panel__warning" role="note">{sameNameWarning(sameName.name, sameName.personId === null)}</span>
       <Button size="sm" onClick={() => onLink(sameName)}>{linkToLabel(sameName.name)}</Button>
+    </div>
+  );
+}
+
+function GiveItem({ service, playerId, token }: { service: PlayerListService; playerId: string; token: { id: string; name: string } }): React.ReactElement {
+  const [open, setOpen] = React.useState(false);
+  const [message, setMessage] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const submit = (event: React.SyntheticEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const value = (key: string): string => typeof data.get(key) === 'string' ? data.get(key) as string : '';
+    const name = value('name').trim().slice(0, PLAY_LIMITS.itemName);
+    const qty = Number(value('qty'));
+    const desc = value('desc').slice(0, PLAY_LIMITS.itemDesc);
+    const category = value('category') as PlayItem['category'];
+    if (!name || !Number.isInteger(qty) || qty < 1 || qty > PLAY_LIMITS.maxQty) return;
+    setBusy(true);
+    void service.giveItem?.(playerId, token.id, { op: 'item-add', name, qty, desc, category }).then((ok) => {
+      setMessage(ok ? `${name} entregue a ${token.name}.` : 'Não foi possível entregar o item. Confira a ficha vinculada.');
+      if (ok) form.reset();
+    }).finally(() => setBusy(false));
+  };
+  return (
+    <div className="atlas-connect-panel__gift">
+      <Button size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>Dar item a {token.name}</Button>
+      {open && <form onSubmit={submit}>
+        <input name="name" aria-label="Nome do item" placeholder="Nome do item" maxLength={PLAY_LIMITS.itemName} required />
+        <input name="qty" aria-label="Quantidade" type="number" min="1" max={PLAY_LIMITS.maxQty} defaultValue="1" required />
+        <select name="category" aria-label="Categoria do item" defaultValue="utility">
+          <option value="weapon">Arma</option><option value="equipment">Equipamento</option>
+          <option value="utility">Utilidade</option><option value="consumable">Consumível</option>
+        </select>
+        <textarea name="desc" aria-label="Descrição do item" placeholder="Descrição para o jogador" maxLength={PLAY_LIMITS.itemDesc} rows={2} />
+        <Button type="submit" size="sm" disabled={busy}>{busy ? 'Entregando…' : 'Entregar'}</Button>
+      </form>}
+      {message && <span role="status" className="atlas-connect-panel__note">{message}</span>}
     </div>
   );
 }
@@ -129,6 +169,7 @@ export function OnlinePlayerList({ players, requests, control, service, summarie
                       {tokens.map((token) => <li key={token.id} className="atlas-connect-panel__chip">{token.name}</li>)}
                     </ul>
                   )}
+                  {service.giveItem && tokens.map((token) => <GiveItem key={token.id} service={service} playerId={player.playerId} token={token} />)}
                 </li>
               );
             })}

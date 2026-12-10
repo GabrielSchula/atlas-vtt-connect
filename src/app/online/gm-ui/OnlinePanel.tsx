@@ -18,7 +18,7 @@ import { useInJoinedSession, useOnlineSession, useViewTabsKey } from './useOnlin
 export const START_HELP = 'Start a session to get a link your players can open in a browser. You approve each player who joins.';
 
 export type PanelService = Pick<OnlineSessionService, 'start' | 'stop' | 'allow' | 'deny' | 'kick' | 'link' | 'linkPlaceholder'
-  | 'assign' | 'unassign' | 'everyoneBack' | 'wouldExceedCap'>;
+  | 'assign' | 'unassign' | 'everyoneBack' | 'wouldExceedCap' | 'giveItem'>;
 
 /** What the panel needs besides the view it is open in. */
 export interface PanelEnv extends PresentingEnv {

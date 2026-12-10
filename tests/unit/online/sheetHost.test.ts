@@ -10,7 +10,7 @@ const ANA: SessionPlayer = { playerId: 'p1', name: 'Ana', status: 'admitted' };
 const BEN: SessionPlayer = { playerId: 'p2', name: 'Ben', status: 'admitted' };
 const HP = { key: 'hp', name: 'HP', field: 'hp', direction: 'drains' as const, color: '#22c55e', visibleToPlayers: false };
 
-function world(readCard?: (token: { name?: unknown }) => SheetCard | null | undefined, actionText = '+5 to hit. Hit: 1d8 + 3.') {
+function world(readCard?: (token: { name?: unknown }) => SheetCard | null | undefined, actionText = '+5 to hit. Hit: 1d8 + 3.', withPlay = false) {
   const sent: Array<[string, ControlMessage]> = [];
   let handler: SessionHandler | null = null;
   const tokens: Record<string, unknown> = {
@@ -21,6 +21,21 @@ function world(readCard?: (token: { name?: unknown }) => SheetCard | null | unde
   const slotListeners: Array<(change: never) => void> = [];
   const control = new TokenControl();
   const rollFor = vi.fn((): DiceRollResult | null => ({ id: 'r', timestamp: 0, formula: '', rolls: [], modifiers: 0, total: 0 }) as DiceRollResult);
+  const frontmatter: Record<string, unknown> = { items: [] };
+  const setHp = vi.fn((_viewId: string, tokenId: string, current: number) => {
+    const token = tokens[tokenId] as { resources: { hp: { current: number } } } | undefined;
+    if (!token) return false;
+    token.resources.hp.current = current;
+    return true;
+  });
+  const setCondition = vi.fn((_viewId: string, tokenId: string, slug: string, value: number) => {
+    const token = tokens[tokenId] as { conditions?: string[]; conditionValues?: Record<string, number> } | undefined;
+    if (!token) return false;
+    const id = `pathfinder2e-${slug}`;
+    token.conditions = value > 0 ? [...new Set([...(token.conditions ?? []), id])] : (token.conditions ?? []).filter((condition) => condition !== id);
+    token.conditionValues = { ...token.conditionValues, [id]: value };
+    return true;
+  });
   const host = new SheetHost({
     session: {
       use: (h: SessionHandler) => { handler = h; return () => { handler = null; }; },
@@ -29,15 +44,22 @@ function world(readCard?: (token: { name?: unknown }) => SheetCard | null | unde
     } as never,
     control,
     projection: {
-      slotOf: () => ({ sceneId: 's1', lastSent: { tokens: shown }, mapPath: 'm.atlasmap' }),
+      slotOf: () => ({ sceneId: 's1', tab: { viewId: 'v1' }, lastSent: { tokens: shown }, mapPath: 'm.atlasmap' }),
       shownSnapshot: () => ({ objects: { tokens } }),
       audience: () => ['p1', 'p2'],
       onSlotChange: (listener: (change: never) => void) => { slotListeners.push(listener); return () => undefined; },
     } as never,
     resources: () => [HP],
+    conditions: () => [{ id: 'pathfinder2e-dying', name: 'Morrendo', color: '#ff0000' }] as never,
     readStatblock: (token) => ({ name: token.name, ac: 16, stats: [10, 14, 10, 10, 10, 10], actions: [{ name: 'Sword', desc: actionText }] }),
     ...(readCard ? { readCard } : {}),
     rollFor,
+    ...(withPlay ? {
+      readPlay: () => frontmatter,
+      editPlay: async (_token: unknown, change: (fm: Record<string, unknown>) => boolean) => change(frontmatter),
+      setHp,
+      setCondition,
+    } : {}),
   });
   host.start();
   const sheetsFor = (playerId: string) => sent.filter(([to, message]) => to === playerId && message.type === 'token-sheets')
@@ -46,10 +68,41 @@ function world(readCard?: (token: { name?: unknown }) => SheetCard | null | unde
     for (const listener of slotListeners) listener({ kind: 'projected', slot: { sceneId: 's1' } } as never);
     await Promise.resolve();
   };
-  return { host, control, sent, tokens, shown, sheetsFor, project, rollFor, handler: () => handler! };
+  return { host, control, sent, tokens, shown, sheetsFor, project, rollFor, setHp, setCondition, frontmatter, handler: () => handler! };
 }
 
 describe('players\' own sheets', () => {
+  it('shows token conditions and applies the template rest through the GM token setter', async () => {
+    const w = world(undefined, '+5 to hit.', true);
+    w.frontmatter.descanso = 4;
+    w.frontmatter.usos = [{ name: 'Ponto de foco', max: 1, used: 1 }];
+    const hero = w.tokens.hero as { conditions: string[]; conditionValues: Record<string, number> };
+    hero.conditions = ['pathfinder2e-dying', 'pathfinder2e-drained', 'pathfinder2e-doomed'];
+    hero.conditionValues = { 'pathfinder2e-dying': 2, 'pathfinder2e-drained': 2, 'pathfinder2e-doomed': 1 };
+    w.control.set('hero', 'p1', true);
+    expect(w.sheetsFor('p1').at(-1)?.[0]?.play?.conditions).toContainEqual({ id: 'pathfinder2e-dying', name: 'Morrendo', value: 2 });
+    w.handler().onMessage?.(ANA, { v: 1, type: 'sheet-edit', tokenId: 'hero', edit: { op: 'rest' } });
+    await vi.waitFor(() => expect(w.setHp).toHaveBeenCalledWith(expect.any(String), 'hero', 11));
+    expect((w.frontmatter.usos as Array<{ used: number }>)[0]?.used).toBe(0);
+    expect(w.setCondition).toHaveBeenCalledWith('v1', 'hero', 'drained', 1);
+    expect(w.setCondition).toHaveBeenCalledWith('v1', 'hero', 'doomed', 0);
+    w.handler().onMessage?.(ANA, { v: 1, type: 'sheet-edit', tokenId: 'hero', edit: { op: 'dying', value: 3 } });
+    await vi.waitFor(() => expect(w.setCondition).toHaveBeenCalledWith('v1', 'hero', 'dying', 3));
+  });
+  it('lets the GM give a described item only to an assigned character', async () => {
+    const w = world(undefined, '+5 to hit. Hit: 1d8 + 3.', true);
+    const item = { op: 'item-add' as const, name: 'Poção de cura', qty: 2, desc: 'Restaura PV.', category: 'consumable' as const };
+    expect(await w.host.grantItem('p1', 'hero', item)).toBe(false);
+    w.control.set('hero', 'p1', true);
+    expect(await w.host.grantItem('p2', 'hero', item)).toBe(false);
+    expect(await w.host.grantItem('p1', 'hero', item)).toBe(true);
+    expect(w.frontmatter.items).toEqual([{ name: 'Poção de cura', desc: 'Restaura PV.', qtd: 2, categoria: 'consumable' }]);
+    expect(w.sheetsFor('p1').at(-1)?.[0]?.play?.items).toEqual([
+      { name: 'Poção de cura', qty: 2, desc: 'Restaura PV.', category: 'consumable' },
+    ]);
+    expect(w.sheetsFor('p2')).toEqual([]);
+  });
+
   it('sends a player only the sheets of the tokens they control, with exact numbers', () => {
     const w = world();
     w.control.set('hero', 'p1', true);

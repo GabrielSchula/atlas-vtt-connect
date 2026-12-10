@@ -2,15 +2,15 @@
 /**
  * The playing part of a player's sheet (`playSheet.ts`, GabrielSchula's fork): hit points with damage and healing,
  * temporary hit points, the uses of each counter (spell slots, focus points) as dots to tick, coins, the inventory
- * with quantities, and free notes. Every change is a request (`sheet-edit`): the GM's Atlas checks it and writes it,
+ * with quantities, missions and free notes. Every change is a request (`sheet-edit`): the GM's Atlas checks it and writes it,
  * and the sheet that comes back is what the page then shows. Text only, never markup.
  *
- * Laid out as a card for hit points, always in view, and one folding section per kind of thing, each saying in its
- * heading what it holds ("3 de 7", "15 po"), so the drawer reads at a glance and opens where the player needs it.
+ * Split into tabs for combat, equipment and campaign records; combat keeps hit points and conditions together.
  */
 import { COINS, PLAY_LIMITS, type Coin, type PlayState, type SheetEdit } from '../packages/atlas-host/src/sheets/playSheet';
 
 export type EditSender = (edit: SheetEdit) => boolean;
+export type PlayTab = 'all' | 'combat' | 'weapons' | 'equipment' | 'utilities' | 'notes' | 'missions';
 
 const COIN_NAMES: Record<Coin, string> = { pl: 'pl', po: 'po', pp: 'pp', pc: 'pc' };
 const COIN_TITLES: Record<Coin, string> = { pl: 'Platina', po: 'Ouro', pp: 'Prata', pc: 'Cobre' };
@@ -20,7 +20,7 @@ const noteDrafts = new Map<string, string>();
 /** Which sections the player folded or opened, kept while the page lives. */
 const sectionsOpen = new Map<string, boolean>();
 
-export function playContent(tokenId: string, play: PlayState, doc: Document, send: EditSender): HTMLElement {
+export function playContent(tokenId: string, play: PlayState, doc: Document, send: EditSender, tab: PlayTab = 'all'): HTMLElement {
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] => {
     const element = doc.createElement(tag);
     if (className) element.className = className;
@@ -65,7 +65,7 @@ export function playContent(tokenId: string, play: PlayState, doc: Document, sen
   const root = el('div', 'play-sheet');
 
   // ── Vida: always in view ──
-  if (play.hp) {
+  if (play.hp && (tab === 'all' || tab === 'combat')) {
     const hp = play.hp;
     const share = hp.max > 0 ? Math.max(0, Math.min(1, hp.current / hp.max)) : 0;
     const card = el('section', 'play-hp-card');
@@ -131,8 +131,51 @@ export function playContent(tokenId: string, play: PlayState, doc: Document, sen
     root.append(card);
   }
 
+  if (tab === 'all' || tab === 'combat') {
+    const conditions = play.conditions ?? [];
+    if (conditions.length > 0 || play.hp?.current === 0) {
+      const status = el('section', 'play-conditions');
+      status.append(el('h3', '', 'Condições'));
+      const dying = conditions.find((condition) => /pathfinder2e-dying$/.test(condition.id));
+      for (const condition of conditions) {
+        if (condition === dying) continue;
+        status.append(el('span', 'play-condition', `${condition.name}${condition.value === null ? '' : ` ${condition.value}`}`));
+      }
+      if (play.hp?.current === 0 && !conditions.some((condition) => /pathfinder2e-dying$/.test(condition.id))) {
+        status.append(el('p', 'play-condition-note', 'PV 0: confira Morrendo com o mestre.'));
+      }
+      if (dying || play.hp?.current === 0) {
+        const value = dying ? dying.value ?? 1 : 0;
+        const controls = el('div', 'play-dying-controls');
+        controls.append(
+          button('−', 'Reduzir Morrendo', () => send({ op: 'dying', value: Math.max(0, value - 1) }), 'play-step'),
+          el('span', '', `Morrendo ${value}`),
+          button('+', 'Aumentar Morrendo', () => send({ op: 'dying', value: Math.min(4, value + 1) }), 'play-step'),
+        );
+        status.append(controls);
+      }
+      root.append(status);
+    }
+    if ((play.restHp ?? 0) > 0 || play.uses.some((use) => use.name === 'Ponto de foco')) {
+      const recovery = el('section', 'play-recovery');
+      recovery.append(el('h3', '', 'Recuperação'));
+      if ((play.restHp ?? 0) > 0 && play.hp) {
+        recovery.append(button(`Descansar 8 h · +${play.restHp} PV`, 'Aplicar descanso de oito horas', () => {
+          send({ op: 'rest' });
+        }, 'play-recovery-button'));
+        recovery.append(el('p', 'play-condition-note', 'Recupera usos e reduz Drenado e Condenado em 1.'));
+      }
+      if (play.uses.some((use) => use.name === 'Ponto de foco')) {
+        recovery.append(button('Recarregar Foco · 10 min', 'Recuperar pontos de foco', () => {
+          send({ op: 'refocus' });
+        }, 'play-recovery-button'));
+      }
+      root.append(recovery);
+    }
+  }
+
   // ── Usos (magias, foco, habilidades) ──
-  if (play.uses.length > 0) {
+  if (play.uses.length > 0 && (tab === 'all' || tab === 'combat')) {
     const left = play.uses.reduce((sum, use) => sum + use.max - use.used, 0);
     const total = play.uses.reduce((sum, use) => sum + use.max, 0);
     const { box, body } = section('uses', 'Usos', `${left} de ${total} disponíveis`, true);
@@ -156,7 +199,7 @@ export function playContent(tokenId: string, play: PlayState, doc: Document, sen
   }
 
   // ── Moedas ──
-  {
+  if (tab === 'all' || tab === 'utilities') {
     const shown = COINS.filter((coin) => play.coins[coin] > 0).map((coin) => `${play.coins[coin]} ${COIN_NAMES[coin]}`);
     const { box, body } = section('coins', 'Moedas', shown.length > 0 ? shown.join(' · ') : 'nenhuma', false);
     const row = el('div', 'play-coins');
@@ -178,11 +221,14 @@ export function playContent(tokenId: string, play: PlayState, doc: Document, sen
   }
 
   // ── Inventário ──
-  {
-    const count = play.items.reduce((sum, item) => sum + (item.qty > 0 ? 1 : 0), 0);
-    const { box, body } = section('items', 'Inventário', count === 1 ? '1 item' : `${count} itens`, true);
+  if (tab === 'all' || tab === 'weapons' || tab === 'equipment' || tab === 'utilities') {
+    const visible = play.items.map((item, index) => ({ item, index })).filter(({ item }) => tab === 'all'
+      || (tab === 'utilities' ? !item.category || item.category === 'utility' || item.category === 'consumable' : item.category === (tab === 'weapons' ? 'weapon' : 'equipment')));
+    const count = visible.filter(({ item }) => item.qty > 0).length;
+    const title = tab === 'weapons' ? 'Armas' : tab === 'equipment' ? 'Equipamento' : tab === 'utilities' ? 'Utilidades' : 'Inventário';
+    const { box, body } = section(`items-${tab}`, title, count === 1 ? '1 item' : `${count} itens`, true);
     const list = el('ul', 'play-items');
-    play.items.forEach((item, index) => {
+    visible.forEach(({ item, index }) => {
       const row = el('li', 'play-item');
       row.classList.toggle('is-gone', item.qty === 0);
       const stepper = el('span', 'play-stepper');
@@ -202,10 +248,17 @@ export function playContent(tokenId: string, play: PlayState, doc: Document, sen
           }, 3000);
         }
       }, 'play-remove');
-      row.append(el('span', 'play-item-name', item.name), stepper, remove);
+      const details = el('div', 'play-item-details');
+      details.append(el('span', 'play-item-name', item.name));
+      if (item.desc) details.append(el('p', 'play-item-desc', item.desc));
+      if (item.category === 'consumable' && item.qty > 0) {
+        const consume = button('Consumir', `Consumir ${item.name}`, () => send({ op: 'item-qty', index, name: item.name, qty: item.qty - 1 }), 'play-consume');
+        details.append(consume);
+      }
+      row.append(details, stepper, remove);
       list.append(row);
     });
-    if (play.items.length === 0) list.append(el('li', 'play-empty', 'Inventário vazio.'));
+    if (visible.length === 0) list.append(el('li', 'play-empty', `Nenhum item em ${title.toLowerCase()}.`));
     const add = el('form', 'play-add');
     const name = el('input', 'play-add-name');
     name.type = 'text';
@@ -213,6 +266,19 @@ export function playContent(tokenId: string, play: PlayState, doc: Document, sen
     name.placeholder = 'Novo item…';
     name.setAttribute('aria-label', 'Nome do novo item');
     const qty = number(1, PLAY_LIMITS.maxQty, 'Quantidade do novo item', 'play-add-qty');
+    const category = el('select', 'play-add-category');
+    for (const [value, label] of [['weapon', 'Arma'], ['equipment', 'Equipamento'], ['utility', 'Utilidade'], ['consumable', 'Consumível']] as const) {
+      const option = el('option', '', label);
+      option.value = value;
+      category.append(option);
+    }
+    category.value = tab === 'weapons' ? 'weapon' : tab === 'equipment' ? 'equipment' : 'utility';
+    category.setAttribute('aria-label', 'Categoria do item');
+    const desc = el('input', 'play-add-desc');
+    desc.type = 'text';
+    desc.maxLength = PLAY_LIMITS.itemDesc;
+    desc.placeholder = 'Descrição (opcional)';
+    desc.setAttribute('aria-label', 'Descrição do novo item');
     const submit = el('button', 'play-add-button', 'Adicionar');
     submit.type = 'submit';
     add.addEventListener('submit', (event) => {
@@ -220,18 +286,19 @@ export function playContent(tokenId: string, play: PlayState, doc: Document, sen
       const text = name.value.trim();
       const amount = read(qty, PLAY_LIMITS.maxQty);
       if (!text || !amount) return name.focus();
-      if (send({ op: 'item-add', name: text, qty: amount })) {
+      if (send({ op: 'item-add', name: text, qty: amount, desc: desc.value, category: category.value as 'weapon' | 'equipment' | 'utility' | 'consumable' })) {
         name.value = '';
+        desc.value = '';
         qty.value = '1';
       }
     });
-    add.append(name, qty, submit);
+    add.append(name, qty, category, desc, submit);
     body.append(list, add);
     root.append(box);
   }
 
   // ── Anotações ──
-  {
+  if (tab === 'all' || tab === 'notes') {
     const { box, body } = section('notes', 'Anotações', play.notes ? '' : 'vazio', true);
     const area = el('textarea', 'play-notes');
     area.maxLength = PLAY_LIMITS.notes;
@@ -263,6 +330,21 @@ export function playContent(tokenId: string, play: PlayState, doc: Document, sen
       }
     });
     body.append(area, status);
+    root.append(box);
+  }
+  if (tab === 'all' || tab === 'missions') {
+    const missions = play.missions ?? [];
+    const { box, body } = section('missions', 'Missões', missions.length === 1 ? '1 missão' : `${missions.length} missões`, true);
+    for (const mission of missions) {
+      const item = el('article', 'play-mission');
+      const heading = el('div', 'play-mission-head');
+      heading.append(el('strong', '', mission.name));
+      if (mission.status) heading.append(el('span', 'play-mission-status', mission.status));
+      item.append(heading);
+      if (mission.desc) item.append(el('p', 'play-item-desc', mission.desc));
+      body.append(item);
+    }
+    if (missions.length === 0) body.append(el('p', 'play-empty', 'Nenhuma missão cadastrada pelo mestre.'));
     root.append(box);
   }
   return root;

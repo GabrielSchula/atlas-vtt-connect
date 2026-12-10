@@ -25,6 +25,7 @@ import { createPeerHost, type PeerServerOptions } from './transport/PeerTranspor
 import type { HostTransport } from './transport/types';
 import { showJoinRequestNotice, type JoinRequestInfo } from './ui/joinRequestNotice';
 import type { EditTokenSectionSpec } from './gm-ui/editTokenSection';
+import type { SheetEdit } from '../../../packages/atlas-host/src/sheets/playSheet';
 
 export type { HostedSharingHooks } from './hostedSession';
 
@@ -217,6 +218,11 @@ export class OnlineSessionService {
   linkPlaceholder(playerId: string, placeholderId: string): void { this.hosted?.requests.linkPlaceholder(playerId, placeholderId); }
   deny(playerId: string): void { this.hosted?.requests.deny(playerId); }
   kick(playerId: string): void { this.hosted?.session.kick(playerId); }
+
+  /** Adds an item to a character's sheet from the GM's session panel. */
+  giveItem(playerId: string, tokenId: string, item: Extract<SheetEdit, { op: 'item-add' }>): Promise<boolean> {
+    return this.hosted?.giveItem(playerId, tokenId, item) ?? Promise.resolve(false);
+  }
 
   /**
    * Split party (the panel's "Present to:" and the eye's menu): shows `tab` to the player, switching the GM's view to

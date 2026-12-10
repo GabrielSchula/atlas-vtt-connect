@@ -2,6 +2,7 @@ import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { OnlinePlayerList } from '../../../../src/app/online/gm-ui/OnlinePlayerList';
+import { TokenControl } from '../../../../src/app/online/control/TokenControl';
 import type { PresentedSceneSummaries } from '../../../../src/app/online/ui/presentedSceneSummary';
 import { JsonDataFile } from '../../../../src/app/online/sharing/dataFile';
 import { PeopleBook } from '../../../../src/app/online/sharing/people/PeopleBook';
@@ -18,6 +19,28 @@ const NO_SCENE: PresentedSceneSummaries = { read: () => NOTHING_PRESENTED, subsc
 const T = 'T'.repeat(43);
 
 describe('waiting players with identities', () => {
+  it('lets the GM describe and give an item to a controlled character', async () => {
+    const control = new TokenControl();
+    control.set('hero', 'p1', true);
+    const giveItem = vi.fn(async () => true);
+    const summary = { tabId: 'tab', name: 'Cena', characters: [{ id: 'hero', name: 'Anna' }] };
+    render(<OnlinePlayerList
+      players={[{ playerId: 'p1', name: 'Ana', status: 'admitted' }]}
+      requests={{}}
+      control={control}
+      service={{ allow: vi.fn(), deny: vi.fn(), kick: vi.fn(), link: vi.fn(), linkPlaceholder: vi.fn(), giveItem }}
+      summaries={{ read: () => summary, subscribe: () => () => undefined }}
+    />);
+    fireEvent.click(screen.getByRole('button', { name: 'Dar item a Anna' }));
+    fireEvent.change(screen.getByLabelText('Nome do item'), { target: { value: 'Poção de cura' } });
+    fireEvent.change(screen.getByLabelText('Descrição do item'), { target: { value: 'Restaura PV.' } });
+    fireEvent.change(screen.getByLabelText('Categoria do item'), { target: { value: 'consumable' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Entregar' })); });
+    expect(giveItem).toHaveBeenCalledWith('p1', 'hero', {
+      op: 'item-add', name: 'Poção de cura', qty: 1, desc: 'Restaura PV.', category: 'consumable',
+    });
+  });
+
   it('shows known and new, the warning, and Link to Ana', () => {
     const service = { allow: vi.fn(), deny: vi.fn(), kick: vi.fn(), link: vi.fn(), linkPlaceholder: vi.fn() };
     render(<OnlinePlayerList

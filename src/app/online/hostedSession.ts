@@ -43,6 +43,7 @@ import type { JoinRequestInfo } from './ui/joinRequestNotice';
 import type { EditTokenSectionSpec } from './gm-ui/editTokenSection';
 import type { SheetRollExtras, SheetRollLabels } from './tools/DiceHost';
 import type { OfferedDiceRules } from './tools/toolMessages';
+import type { SheetEdit } from '../../../packages/atlas-host/src/sheets/playSheet';
 import { ArViewRelay } from './tools/ArViewRelay';
 
 const BAD_PAGE_URL = "The player page address in Connect for Atlas VTT's settings isn't a valid web address.";
@@ -98,7 +99,9 @@ export interface OptionalParts {
     rollFor?: (player: SessionPlayer, formula: string, extras?: SheetRollExtras) => DiceRollResult | null;
     rollAs?: (player: SessionPlayer, label: string, formula: string, extras?: SheetRollExtras) => DiceRollResult | null;
     rollGm?: (mapPath: string, label: string, formula: string, extras?: SheetRollExtras) => DiceRollResult | null;
-  }) => HostedPart & Partial<SheetRollLabels>;
+  }) => HostedPart & Partial<SheetRollLabels> & {
+    grantItem?(playerId: string, tokenId: string, item: Extract<SheetEdit, { op: 'item-add' }>): Promise<boolean>;
+  };
   /** Players' lasers and the GM's (B7). Without it no laser is relayed. */
   laser?: (context: HostedContext) => HostedPart;
   /** Players' pings, relayed to their scene and shown in the GM's view where Connect can draw on it. */
@@ -150,6 +153,7 @@ export interface HostedSession {
   readonly templates: { clear(): void; hasAny(): boolean } | null;
   /** Which scene each player sees, and the split party's assignments. */
   readonly scenes: SceneHub;
+  giveItem(playerId: string, tokenId: string, item: Extract<SheetEdit, { op: 'item-add' }>): Promise<boolean>;
   stop(): void;
 }
 
@@ -349,6 +353,6 @@ export async function hostSession(env: HostEnvironment, sharing: HostedSharingHo
   }
   return {
     session, requests, table, hostId: host.id, joinUrl, linkError: linkWorks ? null : RELAY_TOO_LONG, tokenControl: tokenControl?.control ?? null, templates,
-    scenes: hub, stop,
+    scenes: hub, giveItem: (playerId, tokenId, item) => sheets?.grantItem?.(playerId, tokenId, item) ?? Promise.resolve(false), stop,
   };
 }
