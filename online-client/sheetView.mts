@@ -27,7 +27,8 @@ export interface SheetViewOptions {
   /** Asks the GM to change the playing part of the sheet of `tokenId`; without it the Mesa tab is not offered. */
   onEdit?(tokenId: string, edit: SheetEdit): boolean;
   /** Fork: a Usar / Conjurar button of the card (`useView.mts`); without it they stay as they are. */
-  onUse?(tokenId: string, name: string): void;
+  /** `bonus`: the modifier chosen with Ctrl (Cmd on a Mac), 0 without it. */
+  onUse?(tokenId: string, name: string, bonus?: number): void;
   /** Whether this drawer's surface has the keyboard: inside Obsidian other panes' Escape must not close it. */
   active?: () => boolean;
   doc?: Document;
@@ -261,7 +262,7 @@ export class SheetView {
       body.ownerDocument,
       (roll, label, title, advantage) => this.rollButton(entry.tokenId, roll, label, title, advantage),
       (link, roll, title, advantage) => this.wireRoll(link, entry.tokenId, roll, title, advantage),
-      this.options.onUse ? (name) => this.options.onUse?.(entry.tokenId, name) : undefined,
+      this.options.onUse ? (name, bonus) => this.options.onUse?.(entry.tokenId, name, bonus) : undefined,
     ) : []));
   }
 }
@@ -276,7 +277,7 @@ export type RollBinder = (link: HTMLElement, roll: SheetRollRef, title: string, 
  * the accent, with "current / max"), and its stat block, the rolls in it made by `roll`. The drawer and the Ctrl+hover
  * preview draw it alike.
  */
-export function sheetContent(entry: TokenSheet, doc: Document, roll: RollMaker, bindRoll?: RollBinder, onUse?: (name: string) => void): HTMLElement[] {
+export function sheetContent(entry: TokenSheet, doc: Document, roll: RollMaker, bindRoll?: RollBinder, onUse?: (name: string, bonus?: number) => void): HTMLElement[] {
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] => {
     const element = doc.createElement(tag);
     if (className) element.className = className;
@@ -302,6 +303,11 @@ export function sheetContent(entry: TokenSheet, doc: Document, roll: RollMaker, 
       const use = (event: Event): void => {
         event.preventDefault();
         event.stopPropagation();
+        // Ctrl-click (Cmd on a Mac): the modifier first, added to the player's own d20 roll (attack or check).
+        if (event instanceof MouseEvent && wantsModifier(event)) {
+          askModifier(doc, `${name}: Usar`, false, null, (choice) => onUse(name, choice.bonus ?? 0));
+          return;
+        }
         onUse(name);
       };
       button.addEventListener('click', use);

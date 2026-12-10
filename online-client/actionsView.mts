@@ -20,7 +20,8 @@ export interface ActionsViewOptions {
   menu: HTMLElement;
   onRoll(tokenId: string, roll: SheetRollRef): boolean;
   /** Fork: Combat+'s Usar / Conjurar of an entry (`useView.mts`), by its button's name on the card. */
-  onUse?(tokenId: string, name: string): void;
+  /** `bonus`: the modifier chosen with Ctrl (Cmd on a Mac), 0 without it. */
+  onUse?(tokenId: string, name: string, bonus?: number): void;
   /** Fork: a Golpe's attack waits for its target on the map (`strikeView.mts`) instead of rolling at once. */
   onStrike?(strike: StrikeAsk): void;
 }
@@ -206,10 +207,16 @@ export class ActionsView {
         if (use) {
           const button = el('button', 'actions-roll is-use', use.ability ? 'Usar' : 'Conjurar');
           button.type = 'button';
-          button.setAttribute('aria-label', `${use.ability ? 'Usar' : 'Conjurar'} ${action.name} no mapa`);
+          button.setAttribute('aria-label', `${use.ability ? 'Usar' : 'Conjurar'} ${action.name} no mapa (Ctrl: modificador)`);
           const tokenId = entry.tokenId;
-          button.addEventListener('click', () => {
+          button.addEventListener('click', (event) => {
             this.setOpen(false);
+            // Ctrl-click (Cmd on a Mac): the modifier first, added to the player's own d20 roll (attack or check).
+            if (wantsModifier(event)) {
+              event.preventDefault();
+              askModifier(doc, `${action.name}: ${use.ability ? 'Usar' : 'Conjurar'}`, false, null, (choice) => this.options.onUse?.(tokenId, use.name, choice.bonus ?? 0));
+              return;
+            }
             this.options.onUse?.(tokenId, use.name);
           });
           rolls.prepend(button);

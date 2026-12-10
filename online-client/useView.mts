@@ -28,14 +28,14 @@ export interface UseViewOptions {
   sheetOf(tokenId: string): TokenSheet | undefined;
   /** A Golpe's Usar: its Strike, aimed as the Ações menu's. */
   strike(ask: StrikeAsk): void;
-  send(request: { tokenId: string; useId: string; name: string; step: 'plan' | 'cast'; targets?: string[]; point?: { x: number; y: number } }): boolean;
+  send(request: { tokenId: string; useId: string; name: string; step: 'plan' | 'cast'; targets?: string[]; point?: { x: number; y: number }; bonus?: number }): boolean;
   active?: () => boolean;
 }
 
 type Phase =
   | { kind: 'idle' }
-  | { kind: 'asking'; tokenId: string; name: string; useId: string }
-  | { kind: 'picking'; tokenId: string; name: string; useId: string; plan: UsePlan; targets: string[]; hover: string | null; feet: number | null }
+  | { kind: 'asking'; tokenId: string; name: string; useId: string; bonus: number }
+  | { kind: 'picking'; tokenId: string; name: string; useId: string; plan: UsePlan; targets: string[]; hover: string | null; feet: number | null; bonus: number }
   | { kind: 'casting'; tokenId: string; name: string; useId: string; plan: UsePlan }
   | { kind: 'said'; name: string; text: string; warning: boolean };
 
@@ -57,17 +57,20 @@ export class UseView {
     }, { capture: true, signal: this.listeners.signal });
   }
 
-  /** A Usar / Conjurar button of `tokenId`'s card, by its name on the card. */
-  use(tokenId: string, name: string): void {
+  /**
+   * A Usar / Conjurar button of `tokenId`'s card, by its name on the card; `bonus` the modifier the player chose with
+   * Ctrl (added by the GM's Atlas to the player's own d20 roll: a spell attack, a skill check, a Strike).
+   */
+  use(tokenId: string, name: string, bonus = 0): void {
     this.close();
     const strike = this.strikeOf(tokenId, name);
     if (strike) {
-      this.options.strike(strike);
+      this.options.strike({ ...strike, bonus });
       return;
     }
     const useId = newId();
     if (!this.options.send({ tokenId, useId, name, step: 'plan' })) return this.say(name, 'Sem conexão com o mestre.', true);
-    this.phase = { kind: 'asking', tokenId, name, useId };
+    this.phase = { kind: 'asking', tokenId, name, useId, bonus };
     this.render();
     this.closeLater(10_000);
   }
@@ -86,7 +89,7 @@ export class UseView {
     if (!plan) return this.close();
     if (plan.kind === 'self' || plan.kind === 'gm') return this.cast({ ...phase, plan }, {});
     if (!this.options.map) return this.say(plan.name, 'Escolha no mapa 2D.', true);
-    this.phase = { kind: 'picking', tokenId: phase.tokenId, name: phase.name, useId: phase.useId, plan, targets: [], hover: null, feet: null };
+    this.phase = { kind: 'picking', tokenId: phase.tokenId, name: phase.name, useId: phase.useId, plan, targets: [], hover: null, feet: null, bonus: phase.bonus };
     this.wait();
     this.render();
   }
@@ -157,10 +160,10 @@ export class UseView {
     });
   }
 
-  private cast(phase: { tokenId: string; name: string; useId: string; plan: UsePlan }, picked: { targets?: string[]; point?: { x: number; y: number } }): void {
+  private cast(phase: { tokenId: string; name: string; useId: string; plan: UsePlan; bonus: number }, picked: { targets?: string[]; point?: { x: number; y: number } }): void {
     this.options.map?.cancelTarget();
     this.options.map?.cancelPoint();
-    const sent = this.options.send({ tokenId: phase.tokenId, useId: phase.useId, name: phase.name, step: 'cast', ...picked });
+    const sent = this.options.send({ tokenId: phase.tokenId, useId: phase.useId, name: phase.name, step: 'cast', ...picked, ...(phase.bonus ? { bonus: phase.bonus } : {}) });
     if (!sent) return this.say(phase.plan.name, 'Sem conexão com o mestre.', true);
     this.phase = { kind: 'casting', tokenId: phase.tokenId, name: phase.name, useId: phase.useId, plan: phase.plan };
     this.render();
@@ -231,6 +234,7 @@ export class UseView {
       const { plan } = phase;
       if (plan.range) head.append(el('span', 'strike-range', `alcance ${plan.range} ft`));
       if (plan.size && plan.kind !== 'target') head.append(el('span', 'strike-range', `${plan.shape ?? 'área'} ${plan.size} ft`));
+      if (phase.bonus) head.append(el('span', 'strike-range', `modificador ${phase.bonus > 0 ? '+' : '−'}${Math.abs(phase.bonus)}`));
       const line = el('p', 'strike-line');
       const out = plan.range !== undefined && phase.feet !== null && phase.feet > plan.range;
       if (plan.kind === 'target') {

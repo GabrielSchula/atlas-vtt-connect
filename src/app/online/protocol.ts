@@ -170,7 +170,7 @@ export type ControlMessage =
    * Player to GM (fork, `uses.ts`): a Usar / Conjurar button of their card, by its name: what it does (`plan`), or
    * done with what they picked on the map (`cast`).
    */
-  | { v: 1; type: 'sheet-use'; tokenId: string; useId: string; name: string; step: 'plan' | 'cast'; targets?: string[]; point?: ScenePointLike }
+  | { v: 1; type: 'sheet-use'; tokenId: string; useId: string; name: string; step: 'plan' | 'cast'; targets?: string[]; point?: ScenePointLike; bonus?: number }
   /** GM to one player (fork): its plan, or how it went. */
   | { v: 1; type: 'use-reply'; reply: UseReply }
   /**
@@ -317,7 +317,8 @@ const VALIDATORS: Record<ControlMessage['type'], (m: Fields) => boolean> = {
   'attack-result': (m) => isAttackResult(m.result),
   'sheet-use': (m) => isSceneId(m.tokenId) && isUseId(m.useId) && isUseName(m.name) && (m.step === 'plan' || m.step === 'cast')
     && (m.targets === undefined || (Array.isArray(m.targets) && m.targets.length <= USE_LIMITS.targets && m.targets.every(isSceneId)))
-    && (m.point === undefined || isUsePoint(m.point)),
+    && (m.point === undefined || isUsePoint(m.point))
+    && (m.bonus === undefined || (Number.isInteger(m.bonus) && Math.abs(m.bonus as number) <= 50)),
   'use-reply': (m) => isUseReply(m.reply),
   'save-ask': (m) => isUseId(m.askId) && isSceneId(m.tokenId) && isUseName(m.ability) && (m.save === 'fortitude' || m.save === 'reflex' || m.save === 'will')
     && (m.closed === undefined || m.closed === true),

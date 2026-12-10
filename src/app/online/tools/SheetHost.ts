@@ -532,12 +532,12 @@ export class SheetHost implements SessionHandler {
       const versus = checkRule.versus === 'observers'
         ? Object.entries(scene.snapshot.objects.tokens).filter(([id, each]) => id !== message.tokenId && isCharacter(each) && this.options.control.playersOf(id).length === 0).map(([id]) => id)
         : targets.slice(0, plan.count ?? 1);
-      this.checkFlow(player, token, hook.player, plan.name, checkRule, versus, sent);
+      this.checkFlow(player, token, hook.player, plan.name, checkRule, versus, sent, message.bonus ?? 0);
       return;
     }
     const attackRule = done.gm ? null : attackRuleOf(message.name);
     if (attackRule && plan.kind === 'target') {
-      this.spellAttackFlow(player, token, hook.player, plan.name, attackRule, targets.slice(0, plan.count ?? 1), slot.tab.viewId, slot.sceneId, sent);
+      this.spellAttackFlow(player, token, hook.player, plan.name, attackRule, targets.slice(0, plan.count ?? 1), slot.tab.viewId, slot.sceneId, sent, message.bonus ?? 0);
       return;
     }
     const healRule = done.gm ? null : healRuleOf(message.name);
@@ -620,7 +620,7 @@ export class SheetHost implements SessionHandler {
    * theirs with the DC as its number to beat; the degree is the GM's to read, and a feint's off-guard is kept for the
    * player's Strikes.
    */
-  private checkFlow(player: SessionPlayer, user: Character, userName: string, ability: string, rule: CheckRule, targetIds: readonly string[], sent: PlayerScene): void {
+  private checkFlow(player: SessionPlayer, user: Character, userName: string, ability: string, rule: CheckRule, targetIds: readonly string[], sent: PlayerScene, extra = 0): void {
     const sheet = this.options.readPlay?.(user) ?? null;
     const mod = skillModifier(sheet?.skillsaves, rule.skill) ?? 0;
     const tokens = this.sceneOf(player.playerId)?.snapshot.objects.tokens ?? {};
@@ -641,8 +641,9 @@ export class SheetHost implements SessionHandler {
     }
     // One check, read against each DC (Player Core: Hide against every creature's Perception DC).
     const single = against.length === 1 ? against[0]! : null;
-    const rolled = this.options.rollFor?.(player, `1d20${mod < 0 ? '-' : '+'}${Math.abs(mod)}`, {
-      abilityName: `${rule.skill} (${ability}${single ? ` → ${single.name}` : ''})`.slice(0, SHEET_LIMITS.name), ...this.rollerOf(user.id, player.playerId),
+    // Fork: the modifier the player chose with Ctrl on Usar (a circumstance bonus, a penalty…).
+    const rolled = this.options.rollFor?.(player, withPart(`1d20${mod < 0 ? '-' : '+'}${Math.abs(mod)}`, extra, 'Modificador'), {
+      abilityName: `${rule.skill} (${ability}${single ? ` → ${single.name}` : ''})${extra ? ` (${extra < 0 ? '−' : '+'}${Math.abs(extra)})` : ''}`.slice(0, SHEET_LIMITS.name), ...this.rollerOf(user.id, player.playerId),
       ...(single ? { target: single.dc } : {}),
     }) ?? null;
     if (!rolled) return;
@@ -664,7 +665,7 @@ export class SheetHost implements SessionHandler {
    * A spell attack of a player's (fork, `ATTACK_RULES`): rolled as theirs against each target's AC (lowered when it is
    * off-guard to them), its damage rolled on a hit (doubled on a critical hit) and offered to the GM to apply.
    */
-  private spellAttackFlow(player: SessionPlayer, user: Character, userName: string, ability: string, rule: AttackRule, targetIds: readonly string[], viewId: string, sceneId: string, sent: PlayerScene): void {
+  private spellAttackFlow(player: SessionPlayer, user: Character, userName: string, ability: string, rule: AttackRule, targetIds: readonly string[], viewId: string, sceneId: string, sent: PlayerScene, extra = 0): void {
     const sheet = this.options.readPlay?.(user) ?? null;
     const written = sheet?.spellattack;
     const bonus = typeof written === 'number' ? written : typeof written === 'string' ? Number(written.replace(/[^\d+-]/g, '')) : NaN;
@@ -678,7 +679,8 @@ export class SheetHost implements SessionHandler {
       const baseAc = this.armorClassOf(target);
       const ac = baseAc !== null && offGuard && offGuard !== 'condição' ? baseAc - 2 : baseAc;
       const label = `${ability} → ${name}`.slice(0, SHEET_LIMITS.name);
-      const rolled = this.options.rollFor?.(player, `1d20${Number.isFinite(bonus) && bonus < 0 ? '-' : '+'}${Number.isFinite(bonus) ? Math.abs(bonus) : 0}`, {
+      // Fork: the modifier the player chose with Ctrl on Usar (multiple attack penalty, a circumstance bonus…).
+      const rolled = this.options.rollFor?.(player, withPart(`1d20${Number.isFinite(bonus) && bonus < 0 ? '-' : '+'}${Number.isFinite(bonus) ? Math.abs(bonus) : 0}`, extra, 'Modificador'), {
         abilityName: label, ...this.rollerOf(user.id, player.playerId), ...(ac !== null ? { target: ac } : {}),
       }) ?? null;
       this.hidden.delete(`${user.id}>${id}`);

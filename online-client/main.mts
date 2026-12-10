@@ -226,13 +226,13 @@ const sheets = new SheetView({
   closeButton: element('sheet-close'), toggleButton: element('sheet-button'),
   onRoll: (tokenId, roll) => session?.sendSheetRoll(tokenId, roll) ?? false,
   onEdit: (tokenId, edit) => session?.sendSheetEdit(tokenId, edit) ?? false,
-  onUse: (tokenId, name) => uses.use(tokenId, name),
+  onUse: (tokenId, name, bonus) => uses.use(tokenId, name, bonus ?? 0),
 });
 const actions = new ActionsView({
   button: element<HTMLButtonElement>('actions-button'), menu: element('actions-menu'),
   onRoll: (tokenId, roll) => session?.sendSheetRoll(tokenId, roll) ?? false,
   onStrike: (ask) => strikes?.aim(ask),
-  onUse: (tokenId, name) => uses.use(tokenId, name),
+  onUse: (tokenId, name, bonus) => uses.use(tokenId, name, bonus ?? 0),
 });
 // Fork: a Golpe aimed at a token on the 2D map, checked and rolled by the GM's Atlas.
 const strikes = map ? new StrikeView({

@@ -10,6 +10,8 @@ import { isDiceLogEntry } from '../../../src/app/online/tools/toolMessages';
 import { attackFormula, degreeOf, rangeCheck, strikeRange, withPart } from '../../../packages/atlas-host/src/sheets/strikes';
 import type { SheetCard } from '../../../packages/atlas-host/src/sheets/sheetCards';
 
+const decodeRaw = (value: unknown): ReturnType<typeof decodeControl> => decodeControl(JSON.stringify(value));
+
 describe('Strikes: rules', () => {
   it('reads a Golpe\'s range from its words', () => {
     expect(strikeRange('Dano cortante. Corpo a corpo. Alcance: 5 ft. Versátil perfurante.')).toEqual({ kind: 'melee', reach: 5 });
@@ -430,6 +432,20 @@ describe('Usar: checks, spell attacks and healing', () => {
     w.send({ v: 1, type: 'sheet-use', tokenId: 'hero', useId: 'u1', name: 'Esconder-se / Esgueirar · 1 ação', step: 'cast' });
     await flush();
     expect(w.rolls).toEqual([]);
+  });
+
+  it('adds the modifier the player chose with Ctrl on Usar to their own d20 roll, and checks it is a small whole number', async () => {
+    const w = world(undefined, 12, false, {
+      readCard: () => cardWith('Raio de Gelo', false),
+      readPlay: (token) => (token.name === 'Ogro' ? {} : { spellattack: 7 }),
+      onUse: (use) => Promise.resolve(use.step === 'plan' ? { plan: { kind: 'target', name: 'Raio de Gelo', count: 1 } } : { done: true }),
+    });
+    w.send({ v: 1, type: 'sheet-use', tokenId: 'hero', useId: 'u1', name: 'Raio de Gelo', step: 'cast', targets: ['ogre'], bonus: -5 });
+    await flush();
+    expect(w.rolls[0]).toBe('1d20+7 -5[Modificador]');
+    expect(decodeRaw({ v: 1, type: 'sheet-use', tokenId: 'hero', useId: 'u1', name: 'X', step: 'cast', bonus: 2 }).kind).toBe('message');
+    expect(decodeRaw({ v: 1, type: 'sheet-use', tokenId: 'hero', useId: 'u1', name: 'X', step: 'cast', bonus: 99 }).kind).toBe('invalid');
+    expect(decodeRaw({ v: 1, type: 'sheet-use', tokenId: 'hero', useId: 'u1', name: 'X', step: 'cast', bonus: 1.5 }).kind).toBe('invalid');
   });
 
   it('rolls a spell attack against the AC and its damage on a hit', async () => {
