@@ -20,7 +20,7 @@ export interface StrikeViewOptions {
   map: { pickTarget(request: TargetRequest): void; cancelTarget(): void; feetBetween(from: string, to: string): number | null };
   /** A token's name as this player's scene shows it. */
   nameOf(tokenId: string): string | null;
-  sendAttack(request: { tokenId: string; attackId: string; attack: { index: number; text: string }; damage: { index: number; text: string } | null; target: string; bonus?: number; side?: AdvantageSide }): boolean;
+  sendAttack(request: { tokenId: string; attackId: string; attack: { index: number; text: string }; damage: { index: number; text: string } | null; target: string; bonus?: number; side?: AdvantageSide; snag?: true }): boolean;
   /** Rolls the attack with no target, as a click on it did before. */
   rollPlain(tokenId: string, roll: SheetRollRef): boolean;
   /** Whether this page has the keyboard. */
@@ -122,7 +122,7 @@ export class StrikeView {
     const attackId = `a${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
     const sent = this.options.sendAttack({
       tokenId: ask.tokenId, attackId, attack: ask.attack, damage: ask.damage, target: tokenId,
-      ...(ask.bonus ? { bonus: ask.bonus } : {}), ...(ask.side ? { side: ask.side } : {}),
+      ...(ask.bonus ? { bonus: ask.bonus } : {}), ...(ask.side ? { side: ask.side } : {}), ...(ask.snag ? { snag: true as const } : {}),
     });
     if (!sent) {
       this.phase = { ...this.phase, warning: 'Sem conexão com o mestre.' };

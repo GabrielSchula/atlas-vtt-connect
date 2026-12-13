@@ -35,6 +35,8 @@ export interface StrikeAsk {
   damage: { index: number; text: string } | null;
   side: AdvantageSide | null;
   bonus: number;
+  /** Fork: a Snagging Strike made with this Golpe (target within 5 ft; off-guard on a hit). */
+  snag?: true;
 }
 
 const LABEL = 'Ações';

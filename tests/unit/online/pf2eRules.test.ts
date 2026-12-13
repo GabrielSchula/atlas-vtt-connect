@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  affects, damageShare, dealt, flanks, offGuardByConditions, precisionApplies, precisionOf, saveModifier, saveRuleOf, strikeDamage, strikeTraits,
+  affects, damageShare, dealt, flanks, offGuardByConditions, precisionApplies, precisionOf, saveModifier, saveRuleOf, strikeDamage, strikeTraits, isSnaggingStrike, snagHolds,
 } from '../../../packages/atlas-host/src/sheets/pf2eRules';
 
 describe('PF2e: a Strike\'s damage', () => {
@@ -50,5 +50,20 @@ describe('PF2e: saves', () => {
     expect(dealt(7, 0)).toBe(0);
     expect(affects({ only: ['morto-vivo'] }, ['Morto-vivo', 'Esqueleto'])).toBe(true);
     expect(affects({ only: ['morto-vivo'] }, ['Besta'])).toBe(false);
+  });
+});
+
+describe('Snagging Strike (fork)', () => {
+  it('knows the feat by name and holds until the striker\'s next turn or 5 ft away', () => {
+    expect(isSnaggingStrike('Snagging Strike · 1 ação')).toBe(true);
+    expect(isSnaggingStrike('Golpe Enganchador')).toBe(true);
+    expect(isSnaggingStrike('Golpe Reativo')).toBe(false);
+    const snag = { at: { round: 1, turn: 0 }, time: 0 };
+    expect(snagHolds(snag, { round: 1, turn: 1 }, 0, 0, 5)).toBe(true);
+    expect(snagHolds(snag, { round: 2, turn: 0 }, 0, 0, 5)).toBe(false);
+    expect(snagHolds({ at: { round: 1, turn: 2 }, time: 0 }, { round: 2, turn: 1 }, 2, 0, 5)).toBe(true);
+    expect(snagHolds(snag, { round: 1, turn: 1 }, 0, 0, 10)).toBe(false);
+    expect(snagHolds({ at: null, time: 0 }, null, -1, 59_000, null)).toBe(true);
+    expect(snagHolds({ at: null, time: 0 }, null, -1, 61_000, null)).toBe(false);
   });
 });

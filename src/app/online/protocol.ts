@@ -161,7 +161,7 @@ export type ControlMessage =
   | { v: 1; type: 'sheet-roll'; tokenId: string; roll: SheetRollRef }
   | { v: 1; type: 'sheet-edit'; tokenId: string; edit: SheetEdit }
   /** Player to GM (fork): a Golpe of their sheet at a token they see; the GM checks the range and rolls it against its AC (`strikes.ts`). */
-  | { v: 1; type: 'sheet-attack'; tokenId: string; attackId: string; attack: CardRollRef; damage: CardRollRef | null; target: string; bonus?: number; side?: AdvantageSide }
+  | { v: 1; type: 'sheet-attack'; tokenId: string; attackId: string; attack: CardRollRef; damage: CardRollRef | null; target: string; bonus?: number; side?: AdvantageSide; snag?: true }
   /** Player to GM (fork): the damage of a Strike that hit, which waits for them (`attack-result`). */
   | { v: 1; type: 'sheet-damage'; attackId: string; bonus?: number }
   /** GM to one player (fork): how their Strike went. */
@@ -312,7 +312,8 @@ const VALIDATORS: Record<ControlMessage['type'], (m: Fields) => boolean> = {
   'sheet-roll': (m) => isSceneId(m.tokenId) && isSheetRollRef(m.roll),
   'sheet-edit': (m) => isSceneId(m.tokenId) && isSheetEdit(m.edit),
   'sheet-attack': (m) => isSceneId(m.tokenId) && isAttackId(m.attackId) && isCardRollRef(m.attack) && (m.damage === null || isCardRollRef(m.damage))
-    && isSceneId(m.target) && isModifier(m.bonus) && (m.side === undefined || (ADVANTAGE_SIDES as readonly unknown[]).includes(m.side)),
+    && isSceneId(m.target) && isModifier(m.bonus) && (m.side === undefined || (ADVANTAGE_SIDES as readonly unknown[]).includes(m.side))
+    && (m.snag === undefined || m.snag === true),
   'sheet-damage': (m) => isAttackId(m.attackId) && isModifier(m.bonus),
   'attack-result': (m) => isAttackResult(m.result),
   'sheet-use': (m) => isSceneId(m.tokenId) && isUseId(m.useId) && isUseName(m.name) && (m.step === 'plan' || m.step === 'cast')

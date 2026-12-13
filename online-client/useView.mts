@@ -8,6 +8,7 @@
  * Escape or Cancelar give up. Text only, never markup.
  */
 import type { TokenSheet } from '../packages/atlas-host/src/sheets/sheets';
+import { isSnaggingStrike } from '../packages/atlas-host/src/sheets/pf2eRules';
 import { USE_REFUSALS, useBaseName, type UsePlan, type UseReply } from '../packages/atlas-host/src/sheets/uses';
 import { actionGroups } from './actionPanel.mts';
 import type { StrikeAsk } from './actionsView.mts';
@@ -63,7 +64,7 @@ export class UseView {
    */
   use(tokenId: string, name: string, bonus = 0): void {
     this.close();
-    const strike = this.strikeOf(tokenId, name);
+    const strike = this.strikeOf(tokenId, name) ?? this.snagOf(tokenId, name);
     if (strike) {
       this.options.strike({ ...strike, bonus });
       return;
@@ -116,6 +117,23 @@ export class UseView {
       tokenId, name: action.name, text: action.text, attack: { index: attack.index, text: attackCard.text },
       damage: damage && damageCard ? { index: damage.index, text: damageCard.text } : null, side: null, bonus: 0,
     };
+  }
+
+  /**
+   * Fork: Snagging Strike, a Strike with the card's first melee Golpe at a target within reach of the free hand (5 ft);
+   * the GM's Atlas checks the reach and makes the target off-guard on a hit.
+   */
+  private snagOf(tokenId: string, name: string): StrikeAsk | null {
+    if (!isSnaggingStrike(name)) return null;
+    const card = this.options.sheetOf(tokenId)?.card;
+    if (!card) return null;
+    const holder = this.options.panel.ownerDocument.createElement('div');
+    holder.append(sanitizeCardHtml(card.html, this.options.panel.ownerDocument));
+    const golpes = actionGroups(holder).find((group) => group.title === 'Golpes');
+    const melee = golpes?.entries.find((entry) => entry.rolls.some((roll) => roll.kind === 'attack') && !/dist[aâ]ncia|ranged|arremess/i.test(`${entry.name} ${entry.text}`));
+    const weapon = melee ? this.strikeOf(tokenId, melee.name) : null;
+    if (!weapon) return null;
+    return { ...weapon, name: `${useBaseName(name)} (${weapon.name})`, text: 'Corpo a corpo; alcance 5 ft (o alvo precisa estar ao alcance da mão livre).', snag: true };
   }
 
   /** Waits on the map for what the plan needs next. */

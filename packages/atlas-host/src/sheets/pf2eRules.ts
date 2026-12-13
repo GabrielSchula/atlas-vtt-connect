@@ -304,6 +304,31 @@ export function feintHolds(feint: Feint, now: TurnMark | null, mine: number, tim
   return now.round === feint.at.round + 1 && (mine < 0 || now.turn <= mine);
 }
 
+// ---------- Snagging Strike (fighter) ----------
+
+/** Whether an action's name is Snagging Strike (the fighter's feat), in English or Portuguese. */
+export function isSnaggingStrike(name: string): boolean {
+  return /\b(snagging strike|golpe (enganchador|agarrador))\b/i.test(name.normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+}
+
+/** The reach of a free hand: a target farther than this can't be Snagging Struck, and leaving it ends the off-guard. */
+export const HAND_REACH_FT = 5;
+
+/** A Snagging Strike that hit: the fight's turn and the time it was made. */
+export interface Snag { at: TurnMark | null; time: number }
+
+/**
+ * Whether a Snagging Strike's off-guard still holds: until the start of the striker's next turn, or until the target is
+ * no longer within reach of the striker's hand, whichever comes first. Outside a fight (or where the order can't be
+ * read) it is kept for a minute, the GM taking it off sooner if they like.
+ */
+export function snagHolds(snag: Snag, now: TurnMark | null, mine: number, time: number, feet: number | null): boolean {
+  if (feet !== null && feet > HAND_REACH_FT) return false;
+  if (!snag.at || !now) return time - snag.time <= 60_000;
+  if (now.round === snag.at.round) return true;
+  return mine >= 0 && now.round === snag.at.round + 1 && now.turn < mine;
+}
+
 // ---------- monsters' abilities with a save (the GM's, through Combat+) ----------
 
 /** A monster's ability with a save: its rule and DC, and creatures it never affects (goblins and the goblin pox). */

@@ -28,7 +28,7 @@ import { applySheetEdit, isSheetEdit, PLAY_LIMITS, readPlayState, tokenHp, type 
 import { attackFormula, DAMAGE_WAIT_MS, DEGREE_NAMES, degreeOf, rangeCheck, strikeRange, withPart, type AttackResult, type Degree } from '../../../../packages/atlas-host/src/sheets/strikes';
 import { cardUse, cleanUsePlan, isUseRefusal, type UseReply } from '../../../../packages/atlas-host/src/sheets/uses';
 import {
-  affects, attackRuleOf, checkRuleOf, healRuleOf, immuneTo, monsterSaveOf, damageShare, dealt, feintHolds, flanks, offGuardByConditions, precisionApplies, precisionOf, SAVE_NAMES, saveModifier,
+  affects, attackRuleOf, checkRuleOf, healRuleOf, immuneTo, monsterSaveOf, damageShare, dealt, feintHolds, flanks, HAND_REACH_FT, isSnaggingStrike, offGuardByConditions, precisionApplies, precisionOf, SAVE_NAMES, saveModifier, snagHolds, type Snag,
   saveRuleOf, skillModifier, strikeDamage, strikeTraits, type AttackRule, type CheckRule, type HealRule, type Feint, type SaveRule, type StrikeTraits, type TurnMark,
 } from '../../../../packages/atlas-host/src/sheets/pf2eRules';
 import { distanceBetweenTokens } from '../../../../packages/atlas-shared/src/app/measure/tokenDistance';
@@ -253,6 +253,11 @@ export class SheetHost implements SessionHandler {
   private readonly pending = new Map<string, PendingDamage>();
   /** Feints that hold (fork, `pf2eRules.ts`), by "feinter>target". */
   private readonly feints = new Map<string, Feint>();
+  /**
+   * Fork: Snagging Strikes that hit, by target: who struck, where, and whether this host gave the target its off-guard
+   * condition (taken off again when the snag ends: the striker's next turn, or the target out of the hand's reach).
+   */
+  private readonly snags = new Map<string, Snag & { attackerId: string; sceneId: string; viewId: string; gave: boolean }>();
   /** Who a player's token is hidden from (Esconder-se), by "hider>observer", and since when. */
   private readonly hidden = new Map<string, number>();
   /** Saves asked of players against a monster's ability (fork), by ask id. */
@@ -372,7 +377,8 @@ export class SheetHost implements SessionHandler {
     const card = this.cardOf(token);
     const attackRoll = card?.rolls[message.attack.index];
     const attackWritten = card ? cardRollFormula(card, message.attack.index, message.attack.text) : null;
-    const strike = strikeName(attackRoll?.label || 'Golpe').slice(0, 120);
+    const weaponName = strikeName(attackRoll?.label || 'Golpe').slice(0, 120);
+    const strike = (message.snag ? `Snagging Strike (${weaponName})` : weaponName).slice(0, 120);
     const shownTarget = Object.hasOwn(sent.tokens, message.target) ? sent.tokens[message.target] : undefined;
     const targetShown = (shownTarget?.name ?? 'Criatura').slice(0, 120);
     if (!this.attackLimit.allow(player.playerId, this.now())) return reply({ strike, target: targetShown, refused: 'busy' });
@@ -388,6 +394,13 @@ export class SheetHost implements SessionHandler {
     const distance = this.feetBetween(token, target, sent);
     const check = distance === null ? { ok: true as const, penalty: 0 } : rangeCheck(range, distance);
     if (!check.ok) return reply({ strike, target: targetShown, refused: 'range', ...(distance !== null ? { distance } : {}) });
+    if (message.snag) {
+      // Fork: only a character whose sheet has Snagging Strike, with a melee Golpe, at a target within reach of the hand.
+      const actions = Array.isArray(frontmatter?.actions) ? frontmatter.actions as unknown[] : [];
+      const knows = actions.some((each) => typeof each === 'object' && each !== null && isSnaggingStrike(textOf((each as { name?: unknown }).name)));
+      if (!knows || range.kind === 'ranged') return reply({ strike, target: targetShown, refused: 'roll' });
+      if (distance !== null && distance > HAND_REACH_FT) return reply({ strike, target: targetShown, refused: 'range', distance });
+    }
 
     // The blow is seen as it is struck: Combat+'s animation on the GM's map (whose PF2e plugin says when a wall is in
     // the way: no line of effect, no attack), which reaches the players' maps as every Combat+ effect does (`FxHost`).
@@ -433,13 +446,15 @@ export class SheetHost implements SessionHandler {
       });
     }
     const targetName = tokenName(target) || targetShown;
+    // Fork: a Snagging Strike that hit leaves the target off-guard (to everyone) as a condition on its token.
+    if (message.snag && hit) this.snagged(message.tokenId, message.target, target, slot.sceneId, slot.tab.viewId, sent);
     // Striking gives the hider away; a feint's off-guard on a success is spent on this melee Strike.
     this.hidden.delete(`${message.tokenId}>${message.target}`);
     if (!traitsNow.ranged) {
       const feint = this.feints.get(`${message.tokenId}>${message.target}`);
       if (feint && !feint.critical) this.feints.delete(`${message.tokenId}>${message.target}`);
     }
-    this.options.notify?.(`${displayName(token) ?? player.name}: ${strike} → ${targetName}: ${degree !== undefined ? `${DEGREE_NAMES[degree]} (${rolled.total} contra CA ${ac})` : `${rolled.total} (alvo sem CA)`}${check.penalty ? ` · −${check.penalty} distância` : ''}${offGuardNow && offGuardNow !== 'condição' ? ` · desprevenido (${offGuardNow})` : ''}`);
+    this.options.notify?.(`${displayName(token) ?? player.name}: ${strike} → ${targetName}: ${degree !== undefined ? `${DEGREE_NAMES[degree]} (${rolled.total} contra CA ${ac})` : `${rolled.total} (alvo sem CA)`}${check.penalty ? ` · −${check.penalty} distância` : ''}${offGuardNow && offGuardNow !== 'condição' ? ` · desprevenido (${offGuardNow})` : ''}${message.snag && hit ? ` · ${targetName} desprevenido até o próximo turno de ${displayName(token) ?? player.name} ou até sair de 5 ft` : ''}`);
     reply({
       strike, target: targetShown, ...(degree !== undefined ? { degree } : {}), ...(distance !== null ? { distance } : {}),
       ...(check.penalty ? { penalty: check.penalty } : {}), ...(hit && damageWritten ? { damage: { crit } } : {}),
@@ -1100,8 +1115,39 @@ export class SheetHost implements SessionHandler {
       // The hub tells its listeners just before it sends the projection: the sheets go right after it.
       const { sceneId } = change.slot;
       void Promise.resolve().then(() => {
+        // what was just sent (the slot the hub told of is the one from before the send)
+        const watcher = [...this.options.projection.audience(sceneId)][0];
+        this.endSnags(sceneId, (watcher ? this.options.projection.slotOf(watcher)?.lastSent : null) ?? change.slot.lastSent ?? null);
         for (const playerId of this.options.projection.audience(sceneId)) this.sendIfChanged(playerId);
       });
+    }
+  }
+
+  /** Fork: a Snagging Strike hit: the target off-guard on its token (if it wasn't), kept until the snag ends. */
+  private snagged(attackerId: string, targetId: string, target: TokenEntity, sceneId: string, viewId: string, sent: PlayerScene): void {
+    const had = offGuardByConditions((target as { conditions?: unknown }).conditions) && JSON.stringify((target as { conditions?: unknown }).conditions).includes('off-guard');
+    const prior = this.snags.get(targetId);
+    const gave = had ? prior?.gave === true : this.options.setCondition?.(viewId, targetId, 'off-guard', 1) === true;
+    this.snags.set(targetId, { attackerId, sceneId, viewId, gave, at: turnMark(sent), time: this.now() });
+  }
+
+  /** Fork: ends the Snagging Strikes of a scene that no longer hold, taking off the off-guard this host gave. */
+  private endSnags(sceneId: string, sent: PlayerScene | null): void {
+    if (!this.snags.size) return;
+    const tokens = this.options.projection.shownSnapshot(sceneId)?.objects.tokens;
+    for (const [targetId, snag] of this.snags) {
+      if (snag.sceneId !== sceneId) continue;
+      const target = tokens?.[targetId];
+      const attacker = tokens?.[snag.attackerId];
+      if (!target) {
+        this.snags.delete(targetId);
+        continue;
+      }
+      const feet = attacker && sent ? this.feetBetween(attacker, target, sent) : null;
+      const holds = attacker !== undefined && snagHolds(snag, sent ? turnMark(sent) : null, sent ? turnOf(sent, snag.attackerId) : -1, this.now(), feet);
+      if (holds) continue;
+      this.snags.delete(targetId);
+      if (snag.gave) this.options.setCondition?.(snag.viewId, targetId, 'off-guard', 0);
     }
   }
 

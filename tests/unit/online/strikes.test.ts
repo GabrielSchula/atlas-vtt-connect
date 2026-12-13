@@ -511,3 +511,82 @@ describe('Monsters: their saves', () => {
     ]));
   });
 });
+
+describe('Strikes: Snagging Strike (fork)', () => {
+  const SNAG = { ...ATTACK, snag: true } as const;
+  const knows = { readPlay: () => ({ attacks: [{ name: 'Espada longa · 1 ação', desc: 'Corpo a corpo. Alcance: 10 ft.' }], actions: [{ name: 'Snagging Strike · 1 ação', desc: '' }] }) };
+
+  function snagWorld(ogreAt = { x: 75, y: 25 }, d20 = 12) {
+    const setCondition = vi.fn(() => true);
+    let changed: ((change: unknown) => void) | null = null;
+    const scene: Record<string, unknown> = {
+      sceneId: 's1', map: { cellSize: 50 }, tokens: { hero: { name: 'Durgan' }, ogre: { name: 'Ogro' } },
+      grid: { type: 'square', size: 50, offsetX: 0, offsetY: 0 },
+      measurement: { mode: 'grid', unitType: 'ft', unitDistance: 5, ruleDistance: 5, diagonalRule: 'alternating', rangeBands: [], snapToGrid: true, coneAngle: 90 },
+      initiative: { active: true, round: 1, entries: [{ tokenId: 'hero', isActive: true }, { tokenId: 'ogre', isActive: false }] },
+    };
+    let tokens: Record<string, unknown> = {};
+    const w = world(ogreAt, d20, false, {
+      ...knows,
+      setCondition,
+      projection: {
+        slotOf: () => ({ sceneId: 's1', lastSent: scene, mapPath: 'm.atlasmap', tab: { viewId: 'v1' } }),
+        shownSnapshot: () => ({ objects: { tokens } }),
+        audience: () => ['p1'],
+        onSlotChange: (listener: (change: unknown) => void) => { changed = listener; return () => undefined; },
+      } as never,
+    });
+    tokens = w.tokens;
+    const project = async (): Promise<void> => {
+      changed?.({ kind: 'projected', slot: { sceneId: 's1', lastSent: scene } });
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+    return { ...w, setCondition, scene, project };
+  }
+
+  it('needs the feat, a target within 5 ft of the hand, and leaves the target off-guard on a hit', () => {
+    const nofeat = world();
+    nofeat.send(SNAG);
+    expect(nofeat.rolls).toEqual([]);
+    expect(nofeat.results()[0]).toMatchObject({ refused: 'roll' });
+
+    const far = snagWorld({ x: 125, y: 25 });
+    far.send(SNAG);
+    expect(far.rolls).toEqual([]);
+    expect(far.results()[0]).toMatchObject({ refused: 'range', distance: 10 });
+
+    const w = snagWorld();
+    w.send(SNAG);
+    expect(w.results()[0]).toMatchObject({ strike: 'Snagging Strike (Espada longa)', degree: 2 });
+    expect(w.setCondition).toHaveBeenCalledWith('v1', 'ogre', 'off-guard', 1);
+
+    const miss = snagWorld(undefined, 2);
+    miss.send(SNAG);
+    expect(miss.setCondition).not.toHaveBeenCalled();
+  });
+
+  it('ends at the start of the striker\'s next turn, or when the target leaves the hand\'s reach', async () => {
+    const w = snagWorld();
+    w.send(SNAG);
+    // the ogre's turn: still off-guard
+    w.scene.initiative = { active: true, round: 1, entries: [{ tokenId: 'hero', isActive: false }, { tokenId: 'ogre', isActive: true }] };
+    await w.project();
+    expect(w.setCondition).toHaveBeenCalledTimes(1);
+    // the striker's next turn: it ends, and the condition the host gave goes
+    w.scene.initiative = { active: true, round: 2, entries: [{ tokenId: 'hero', isActive: true }, { tokenId: 'ogre', isActive: false }] };
+    await w.project();
+    expect(w.setCondition).toHaveBeenLastCalledWith('v1', 'ogre', 'off-guard', 0);
+
+    const away = snagWorld();
+    away.send(SNAG);
+    (away.tokens.ogre as { x: number }).x = 175;
+    await away.project();
+    expect(away.setCondition).toHaveBeenLastCalledWith('v1', 'ogre', 'off-guard', 0);
+  });
+
+  it('carries the flag, and reads the feat by its name', () => {
+    expect(decodeRaw({ ...SNAG }).kind).toBe('message');
+    expect(decodeRaw({ ...ATTACK, snag: false }).kind).toBe('invalid');
+  });
+});
