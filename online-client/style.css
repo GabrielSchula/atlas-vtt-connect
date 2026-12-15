@@ -1164,6 +1164,34 @@ button:disabled { opacity: 0.5; cursor: default; }
   margin: 2px 12px 12px; padding: 14px 16px; border: 1px solid var(--pp-line); border-radius: 4px;
   background: linear-gradient(#2e2721, #27211b); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
 }
+/* An ability opened: laid out as in the rulebooks (bookBlock.mts), a page of the book on the dark page */
+.ab-detail:has(.bk) { padding: 0; border: 0; background: none; box-shadow: none; }
+.bk {
+  --bk-ink: #1e1b18; --bk-red: #5b0f0f; --bk-gold: #d6c179;
+  --bk-condensed: "Roboto Condensed", "Arial Narrow", "Liberation Sans Narrow", "Helvetica Neue", Arial, sans-serif;
+  padding: 14px 18px 16px; border-radius: 3px; background: #f5f0e6; color: var(--bk-ink);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45); font: 15.5px/1.45 "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+.bk-title { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding-bottom: 2px; border-bottom: 2px solid var(--bk-ink); }
+.bk-name {
+  margin: 0; display: inline-flex; align-items: center; gap: 6px; font: 700 22px/1.1 var(--bk-condensed); font-stretch: condensed;
+  text-transform: uppercase; letter-spacing: 0.01em; color: var(--bk-ink);
+}
+.bk .pf2e-action-icon { margin-inline-start: 0.15em; color: var(--bk-ink); }
+.bk-name .pf2e-action-icon svg { height: 0.95em; }
+.bk-kind { font: 700 19px/1.1 var(--bk-condensed); font-stretch: condensed; text-transform: uppercase; white-space: nowrap; }
+.bk-traits { display: inline-flex; flex-wrap: wrap; gap: 0; margin: 6px 0 4px; border: 3px solid var(--bk-gold); background: var(--bk-gold); }
+.bk-trait {
+  padding: 2px 8px 1px; margin-right: 3px; background: var(--bk-red); color: #fff; font: 700 13px/1.35 var(--bk-condensed);
+  font-stretch: condensed; text-transform: uppercase; letter-spacing: 0.02em;
+}
+.bk-trait:last-child { margin-right: 0; }
+.bk p { margin: 3px 0 0; }
+.bk strong { font-weight: 700; }
+.bk-head { padding-left: 1.1em; text-indent: -1.1em; }
+.bk-rule { height: 0; margin: 6px 0 4px; border: 0; border-top: 1px solid var(--bk-ink); }
+.bk-line .pf2e-action-icon svg { height: 0.85em; }
+.bk-text.is-muted { color: #7a7066; font-style: italic; }
 .ab-facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 22px; margin: 0 0 10px; }
 .ab-facts dt { font: 600 11px var(--pp-serif); letter-spacing: 0.12em; text-transform: uppercase; color: var(--pp-muted); align-self: center; }
 .ab-facts dd { margin: 0; font-size: 14.5px; }

@@ -15,6 +15,7 @@ import { askModifier, wantsModifier } from './modifierDialog.mts';
 import { useBaseName } from '../packages/atlas-host/src/sheets/uses';
 import { advantageSide, mayHaveAdvantage } from './sheetView.mts';
 import { actionIcon } from './actionIcons.mts';
+import { bookBlock } from './bookBlock.mts';
 
 export interface ActionsViewOptions {
   button: HTMLButtonElement;
@@ -237,20 +238,13 @@ export class ActionsView {
         const icon = action.cost ? actionIcon(doc, action.cost) ?? el('span', 'actions-cost', action.cost) : null;
         if (icon) title.append(icon);
         head.append(title);
-        const sub = action.extras.map((extra) => extra.text).filter(Boolean).join(' · ');
-        if (sub) head.append(el('span', 'ab-sub', sub));
+        const sub = action.extras.map((extra) => extra.text).filter(Boolean).join(' ');
         const detail = el('div', 'ab-detail');
         const open = this.opened.has(key);
         detail.hidden = !open;
         row.classList.toggle('is-open', open);
         head.setAttribute('aria-expanded', String(open));
-        if (action.extras.length > 0) {
-          const facts = el('dl', 'ab-facts');
-          for (const extra of action.extras) facts.append(el('dt', '', extra.label), el('dd', '', extra.text));
-          detail.append(facts);
-        }
-        if (action.text) detail.append(el('p', 'ab-text', action.text));
-        if (!detail.hasChildNodes()) detail.append(el('p', 'ab-text is-muted', 'Sem descrição.'));
+        detail.append(bookBlock(doc, action, group.title));
         head.addEventListener('click', () => {
           const now = detail.hidden;
           detail.hidden = !now;

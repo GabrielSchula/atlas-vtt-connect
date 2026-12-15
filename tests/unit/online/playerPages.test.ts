@@ -152,3 +152,19 @@ describe('the dice of a list of the sheet', () => {
     expect(rollLabel(links[1]!, '+1')).toBe('Atletismo');
   });
 });
+
+describe('an ability laid out as in the books', () => {
+  it('sets the labels in bold at the head of their lines, the requirement its first sentence', async () => {
+    const { bookParts, bookBlock } = await import('../../../online-client/bookBlock.mts');
+    expect(bookParts('Requisitos: o alvo está ao alcance. Faça um Golpe. Sucesso crítico: desprevenido.')).toEqual([
+      { label: 'Requisitos', text: 'o alvo está ao alcance. Faça um Golpe.' }, { label: 'Sucesso Crítico', text: 'desprevenido.' },
+    ]);
+    const block = bookBlock(document, { name: 'Fintar', cost: '◆', text: 'Requisitos: o alvo está ao alcance. Faça um teste. Sucesso: desprevenido.', rolls: [],
+      extras: [{ label: 'Traços', text: 'mental, perícia' }], prop: 'actions' }, 'Ações');
+    expect([...block.querySelectorAll('.bk-trait')].map((trait) => trait.textContent)).toEqual(['mental', 'perícia']);
+    expect(block.querySelector('.bk-head')?.textContent).toBe('Requisitos o alvo está ao alcance.');
+    expect(block.querySelector('.bk-rule')).not.toBeNull();
+    expect(block.querySelector('.bk-degree strong')?.textContent).toBe('Sucesso');
+    expect(block.querySelector('.bk-kind')?.textContent).toBe('Ação');
+  });
+});
