@@ -131,11 +131,19 @@ export function profileContent(entry: TokenSheet, profile: PlayProfile, doc: Doc
     const cell = el('span', 'pf-row-parts');
     const said: string[] = [];
     if (item.rank) {
+      // The proficiency bonus is the rank's (+2, +4, +6, +8) plus the level, each shown: T +2 · Nível +1.
+      const level = item.rank !== 'U' && profile.level !== undefined ? profile.level : 0;
       const rank = el('span', `pf-rank is-${item.rank.toLowerCase()}`, item.rank);
       const prof = el('span', 'pf-part');
-      prof.append(rank, el('span', 'pf-part-value', signed(item.prof ?? 0)));
+      prof.append(rank, el('span', 'pf-part-value', signed((item.prof ?? 0) - level)));
       cell.append(prof);
-      said.push(`${RANK_NAMES[item.rank] ?? item.rank} ${signed(item.prof ?? 0)}`);
+      said.push(`${RANK_NAMES[item.rank] ?? item.rank} ${signed((item.prof ?? 0) - level)}`);
+      if (level) {
+        const piece = el('span', 'pf-part');
+        piece.append(el('span', 'pf-part-label', 'Nív'), el('span', 'pf-part-value', signed(level)));
+        cell.append(piece);
+        said.push(`Nível ${signed(level)}`);
+      }
     }
     for (const part of item.parts ?? []) {
       const piece = el('span', 'pf-part');

@@ -251,7 +251,7 @@ describe('a skill\'s parts (proficiency and the rest)', () => {
     const root = profileContent(entry as never, profile, document, () => undefined, undefined);
     const row = Array.from(root.querySelectorAll('.pf-row')).find((each) => each.querySelector('.pf-row-label')?.textContent === 'Atletismo');
     expect(row?.querySelector('.pf-rank')?.textContent).toBe('T');
-    expect(row?.querySelector('.pf-row-parts')?.textContent).toBe('T+3FOR+0Arm−2');
+    expect(row?.querySelector('.pf-row-parts')?.textContent).toBe('T+2Nív+1FOR+0Arm−2');
     expect(row?.querySelector('.pf-row-value')?.textContent).toBe('+1');
   });
 });
