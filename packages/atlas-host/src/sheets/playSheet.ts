@@ -17,6 +17,12 @@ export const PLAY_LIMITS = {
   itemName: 80,
   itemDesc: 1200,
   notes: 4000,
+  /** Fork (the notebook): notes a character keeps, a note's title and its id. */
+  noteCount: 40,
+  /** The notebook's words sent at most: the newest notes first, the older ones left out (never cut short). */
+  notebookChars: 40_000,
+  noteTitle: 80,
+  noteId: 40,
   maxQty: 9999,
   maxCoins: 9_999_999,
   maxHp: 99_999,
@@ -46,6 +52,18 @@ export const EQUIP_SLOTS = ['main', 'off', 'ammo', 'armor'] as const;
 export type EquipSlot = typeof EQUIP_SLOTS[number];
 const SLOT_KEYS: Record<EquipSlot, string> = { main: 'mao_principal', off: 'mao_secundaria', ammo: 'municao', armor: 'armadura' };
 
+/** Fork (Atlas Online's Notas): one of the character's notes. Frontmatter `notas` [{id, titulo, texto, atualizado}]. */
+export interface PlayNote {
+  id: string;
+  title: string;
+  text: string;
+  /** When it was last written (ms since 1970); absent for a note written by hand in the frontmatter. */
+  updated?: number;
+}
+/** The id the single notepad of older sheets (`anotacoes`) has as a note, until it is written again as one. */
+export const LEGACY_NOTE_ID = 'anotacoes';
+const NOTE_ID = /^[a-z0-9-]{1,40}$/;
+
 export interface PlayMission {
   name: string;
   desc: string;
@@ -65,6 +83,8 @@ export interface PlayState {
   restHp?: number;
   /** Fork: the item named in each slot (always one of `items`); absent from an older GM. */
   equipped?: Partial<Record<EquipSlot, string>>;
+  /** Fork: the notebook, newest first; absent from an older GM. The older notepad comes in it as one note. */
+  notebook?: PlayNote[];
   notes: string;
 }
 
@@ -83,7 +103,11 @@ export type SheetEdit =
   | { op: 'dying'; value: number }
   | { op: 'notes'; text: string }
   /** Fork: puts an item of the inventory in a slot, or empties it (`name` null). */
-  | { op: 'equip'; slot: EquipSlot; name: string | null };
+  | { op: 'equip'; slot: EquipSlot; name: string | null }
+  /** Fork (the notebook): a new note, with an id the page made; writes it again; throws it away. */
+  | { op: 'note-add'; id: string; title: string; text: string }
+  | { op: 'note-edit'; id: string; title: string; text: string }
+  | { op: 'note-remove'; id: string };
 
 type Rec = Record<string, unknown>;
 const isObject = (value: unknown): value is Rec => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -168,8 +192,32 @@ export function readPlayState(frontmatter: unknown, hp: { current: number; max: 
     uses, coins, items, missions, conditions,
     restHp: count(fm.descanso, PLAY_LIMITS.maxHp),
     equipped,
+    notebook: readNotebook(fm),
     notes: typeof fm.anotacoes === 'string' ? fm.anotacoes.slice(0, PLAY_LIMITS.notes) : '',
   };
+}
+
+function readNotebook(fm: Rec): PlayNote[] {
+  const notes: PlayNote[] = [];
+  const list: unknown[] = Array.isArray(fm.notas) ? fm.notas : [];
+  for (const entry of list) {
+    if (!isObject(entry) || notes.length >= PLAY_LIMITS.noteCount) continue;
+    const id = typeof entry.id === 'string' && NOTE_ID.test(entry.id) ? entry.id : null;
+    if (!id || notes.some((note) => note.id === id)) continue;
+    const updated = typeof entry.atualizado === 'number' && Number.isFinite(entry.atualizado) && entry.atualizado > 0 ? Math.floor(entry.atualizado) : undefined;
+    notes.push({
+      id, title: clean(entry.titulo ?? entry.title, PLAY_LIMITS.noteTitle) || 'Sem título',
+      text: typeof (entry.texto ?? entry.text) === 'string' ? String(entry.texto ?? entry.text).slice(0, PLAY_LIMITS.notes) : '',
+      ...(updated === undefined ? {} : { updated }),
+    });
+  }
+  const legacy = typeof fm.anotacoes === 'string' ? fm.anotacoes.trim() : '';
+  if (legacy && !notes.some((note) => note.id === LEGACY_NOTE_ID) && notes.length < PLAY_LIMITS.noteCount) {
+    notes.push({ id: LEGACY_NOTE_ID, title: 'Anotações', text: legacy.slice(0, PLAY_LIMITS.notes) });
+  }
+  notes.sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0));
+  let chars = 0;
+  return notes.filter((note) => (chars += note.text.length + note.title.length) <= PLAY_LIMITS.notebookChars);
 }
 
 /** Empties the slots holding `name` once no item of that name is left. */
@@ -256,6 +304,31 @@ export function applySheetEdit(fm: Rec, edit: SheetEdit, hp: { current: number; 
     case 'notes':
       fm.anotacoes = edit.text;
       return null;
+    case 'note-add':
+    case 'note-edit':
+    case 'note-remove': {
+      const list: unknown[] = Array.isArray(fm.notas) ? fm.notas : [];
+      const at = list.findIndex((entry) => isObject(entry) && entry.id === edit.id);
+      if (edit.op === 'note-remove') {
+        if (at >= 0) list.splice(at, 1);
+        else if (edit.id === LEGACY_NOTE_ID && typeof fm.anotacoes === 'string') delete fm.anotacoes;
+        else return false;
+        fm.notas = list;
+        return null;
+      }
+      const note = { id: edit.id, titulo: edit.title.trim() || 'Sem título', texto: edit.text, atualizado: Date.now() };
+      if (edit.op === 'note-add') {
+        if (at >= 0 || list.length >= PLAY_LIMITS.noteCount) return false;
+        list.push(note);
+      } else if (at >= 0) list[at] = { ...(list[at] as Rec), ...note };
+      else if (edit.id === LEGACY_NOTE_ID && typeof fm.anotacoes === 'string') {
+        // The older notepad, written for the first time as a note: it moves into the notebook.
+        list.push(note);
+        delete fm.anotacoes;
+      } else return false;
+      fm.notas = list;
+      return null;
+    }
     case 'equip': {
       const worn = isObject(fm.equipado) ? fm.equipado : {};
       if (edit.name === null) delete worn[SLOT_KEYS[edit.slot]];
@@ -289,6 +362,9 @@ export function isSheetEdit(value: unknown): value is SheetEdit {
     case 'refocus': return true;
     case 'dying': return isInt(value.value, 0, 4);
     case 'notes': return isText(value.text, PLAY_LIMITS.notes);
+    case 'note-add':
+    case 'note-edit': return typeof value.id === 'string' && NOTE_ID.test(value.id) && isText(value.title, PLAY_LIMITS.noteTitle) && isText(value.text, PLAY_LIMITS.notes);
+    case 'note-remove': return typeof value.id === 'string' && NOTE_ID.test(value.id);
     case 'equip': return (EQUIP_SLOTS as readonly unknown[]).includes(value.slot) && (value.name === null || name(value.name));
     default: return false;
   }
@@ -316,5 +392,9 @@ export function isPlayState(value: unknown): value is PlayState {
     && (value.restHp === undefined || isInt(value.restHp, 0, PLAY_LIMITS.maxHp))
     && (value.equipped === undefined || (isObject(value.equipped) && Object.entries(value.equipped)
       .every(([slot, item]) => (EQUIP_SLOTS as readonly string[]).includes(slot) && isText(item, PLAY_LIMITS.itemName))))
+    && (value.notebook === undefined || (Array.isArray(value.notebook) && value.notebook.length <= PLAY_LIMITS.noteCount
+      && value.notebook.every((note) => isObject(note) && typeof note.id === 'string' && NOTE_ID.test(note.id)
+        && isText(note.title, PLAY_LIMITS.noteTitle) && isText(note.text, PLAY_LIMITS.notes)
+        && (note.updated === undefined || (typeof note.updated === 'number' && Number.isFinite(note.updated))))))
     && isText(value.notes, PLAY_LIMITS.notes);
 }

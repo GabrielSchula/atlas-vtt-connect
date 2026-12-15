@@ -18,7 +18,7 @@ describe('playing part of a sheet', () => {
     const play = readPlayState(durgan(), tokenHp({ resources: { hp: { current: 20, max: 24 } } }));
     expect(play).toEqual({
       hp: { current: 20, max: 24 }, temp: 3,
-      restHp: 4, conditions: [], equipped: {},
+      restHp: 4, conditions: [], equipped: {}, notebook: [{ id: 'anotacoes', title: 'Anotações', text: 'olhar a cripta' }],
       uses: [{ name: '1º patamar', max: 2, used: 0 }],
       coins: { pl: 0, po: 15, pp: 4, pc: 0 },
       items: [

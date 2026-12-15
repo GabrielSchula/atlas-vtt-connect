@@ -79,3 +79,27 @@ describe('the Inventário page', () => {
     expect(shown.map((card) => card.querySelector('.inv-card-name')?.textContent)).toEqual(['Poção de cura']);
   });
 });
+
+describe('the notebook (Notas)', () => {
+  it('reads the notes newest first, with the older notepad as one note', () => {
+    const play = readPlayState({ anotacoes: 'Olhar a cripta.', notas: [{ id: 'n-a', titulo: 'Velha', texto: 'a', atualizado: 1 }, { id: 'n-b', titulo: 'Nova', texto: 'b', atualizado: 5 }, { id: 'BAD ID', titulo: 'x' }] }, null);
+    expect(play.notebook?.map((note) => note.id)).toEqual(['n-b', 'n-a', 'anotacoes']);
+    expect(isPlayState(play)).toBe(true);
+  });
+
+  it('adds, writes and throws away notes; the older notepad moves into the notebook when written', () => {
+    const fm: Record<string, unknown> = { anotacoes: 'antigo' };
+    expect(isSheetEdit({ op: 'note-add', id: 'n-1', title: 'Pistas', text: '' })).toBe(true);
+    expect(isSheetEdit({ op: 'note-add', id: '<script>', title: '', text: '' })).toBe(false);
+    expect(applySheetEdit(fm, { op: 'note-add', id: 'n-1', title: 'Pistas', text: 'O ferreiro mente.' }, null)).toBe(null);
+    expect(applySheetEdit(fm, { op: 'note-add', id: 'n-1', title: 'x', text: '' }, null)).toBe(false);
+    expect(applySheetEdit(fm, { op: 'note-edit', id: 'n-1', title: '', text: 'Mudou.' }, null)).toBe(null);
+    expect((fm.notas as Array<Record<string, unknown>>)[0]).toMatchObject({ id: 'n-1', titulo: 'Sem título', texto: 'Mudou.' });
+    expect(applySheetEdit(fm, { op: 'note-edit', id: 'anotacoes', title: 'Anotações', text: 'antigo e novo' }, null)).toBe(null);
+    expect(fm.anotacoes).toBeUndefined();
+    expect((fm.notas as unknown[]).length).toBe(2);
+    expect(applySheetEdit(fm, { op: 'note-remove', id: 'n-1' }, null)).toBe(null);
+    expect((fm.notas as Array<Record<string, unknown>>).map((note) => note.id)).toEqual(['anotacoes']);
+    expect(applySheetEdit(fm, { op: 'note-remove', id: 'n-9' }, null)).toBe(false);
+  });
+});

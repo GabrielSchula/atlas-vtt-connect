@@ -35,6 +35,8 @@ import { SheetView } from './sheetView.mts';
 import { ActionsView } from './actionsView.mts';
 import { playContent } from './playView.mts';
 import { inventoryMain, inventorySide } from './inventoryPage.mts';
+import { notesMain } from './notesPage.mts';
+import { resizableSide } from './sideResize.mts';
 import type { SheetEdit } from '../packages/atlas-host/src/sheets/playSheet';
 import { StrikeView } from './strikeView.mts';
 import { DiceTrayView } from './diceTrayView.mts';
@@ -288,10 +290,10 @@ function renderPageMain(): void {
   const inventorySideBox = element<HTMLElement>('pp-inventory-side');
   element<HTMLElement>('pp-empty').hidden = sheetEntries.length > 0;
   if (activePage === 'character') {
-    character.replaceChildren(...(entry?.play ? [
-      playContent(entry.tokenId, entry.play, document, sendEdit(entry.tokenId), 'notes'),
-      playContent(entry.tokenId, entry.play, document, sendEdit(entry.tokenId), 'missions'),
-    ] : []));
+    // The notebook (an older GM sends only the single notepad). Missions go with the map (stage 2).
+    character.replaceChildren(...(entry?.play ? [entry.play.notebook
+      ? notesMain(entry.tokenId, entry.play, document, sendEdit(entry.tokenId), renderPageMain)
+      : playContent(entry.tokenId, entry.play, document, sendEdit(entry.tokenId), 'notes')] : []));
   }
   if (activePage === 'inventory') {
     inventory.replaceChildren(...(entry?.play ? [inventoryMain(entry.tokenId, entry.play, document, sendEdit(entry.tokenId))] : []));
@@ -320,6 +322,10 @@ function showPage(next: PlayerPage): void {
   renderPageMain();
   changingPage = false;
 }
+// The side column's width: dragged by its edge (or arrows on it), kept on this device.
+resizableSide(page, element('pp-side'), element('pp-resize'), (() => {
+  try { return localStorage; } catch { return null; }
+})(), pageKey('side-width'));
 element<HTMLElement>('player-nav').addEventListener('click', (event) => {
   const button = (event.target as Element | null)?.closest<HTMLButtonElement>('button[data-page]');
   const next = button?.dataset.page;
