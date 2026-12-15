@@ -131,3 +131,24 @@ describe('the side column (profile)', () => {
     expect(profileRoll(entry, 'Iniciativa', 'other')).toBeNull();
   });
 });
+
+describe('the dice of a list of the sheet', () => {
+  const sheet = { tokenId: 't', name: 'J', resources: [], sheet: null };
+  it('finds the n-th roll named after the list, or the run of rolls showing its values', async () => {
+    const { profileRoll } = await import('../../../online-client/profileView.mts');
+    const rolls = (label: string, texts: string[]) => texts.map((text) => ({ label, formula: text, text }));
+    const named = { ...sheet, card: { html: '', css: '', variables: {}, rolls: [{ label: 'Percepção', formula: '+6', text: '+6' }, ...rolls('Perícias', ['+2', '+1', '+1']) ] } };
+    expect(profileRoll(named, 'Atletismo', 'skill', { group: 'Perícias', position: 2, value: 1, values: [2, 1, 1] })).toEqual({ kind: 'card', index: 3, text: '+1' });
+    const loose = { ...sheet, card: { html: '', css: '', variables: {}, rolls: rolls('x', ['+6', '+0', '+4', '+1', '+1', '+1', '+2']) } };
+    expect(profileRoll(loose, 'DES', 'other', { group: 'Modificadores', position: 1, value: 4, values: [0, 4, 1, 1, 1, 2] })).toEqual({ kind: 'card', index: 2, text: '+4' });
+  });
+
+  it('names a roll of a list after its own name (GM side)', async () => {
+    const { rollLabel } = await import('../../../src/connect/statblockCards');
+    const box = document.createElement('div');
+    box.innerHTML = '<div class="atlas-sb-labelled"><span class="atlas-sb-label">Perícias</span> Acrobatismo <span data-formula="+2">+2</span>, Atletismo <span data-formula="+1">+1</span></div>';
+    const links = box.querySelectorAll('[data-formula]');
+    expect(rollLabel(links[0]!, '+2')).toBe('Acrobatismo');
+    expect(rollLabel(links[1]!, '+1')).toBe('Atletismo');
+  });
+});

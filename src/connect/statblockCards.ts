@@ -156,9 +156,17 @@ async function embedUrls(css: string): Promise<string> {
 }
 
 /** What a roll is called: the label it follows, else the trait it is in, else its formula. */
-function rollLabel(link: Element, formula: string): string {
+export function rollLabel(link: Element, formula: string): string {
   const labelled = link.closest('.atlas-sb-labelled, .atlas-sb-metric__number');
   const label = labelled?.querySelector('.atlas-sb-label')?.textContent?.trim();
+  // Fork: a list of named values (Salvamentos: "Fortitude +6, Reflexos +9") names each roll after its own name.
+  if (label && labelled && labelled.querySelectorAll('[data-formula], .atlas-dice-link').length > 1) {
+    const range = link.ownerDocument.createRange();
+    range.setStart(labelled, 0);
+    range.setEndBefore(link);
+    const name = range.toString().replace(label, '').split(/[,;·|\n]/).pop()?.replace(/[:\s]+$/, '').trim();
+    if (name && name.length <= 60) return name;
+  }
   if (label) return label;
   const trait = link.closest('.atlas-sb-trait');
   const name = trait?.querySelector('[class*="name"], strong, b, em')?.textContent?.trim().replace(/[.:]$/, '');

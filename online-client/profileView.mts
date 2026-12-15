@@ -31,10 +31,32 @@ function diceIcon(doc: Document): SVGSVGElement {
   return svg;
 }
 
+/** Where a value stands in a list of the sheet: the list's name, its place in it, it and the list's values. */
+export interface ProfilePlace { group: string; position: number; value: number; values: number[] }
+const valueOf = (text: string): number => (/^\s*[+−–-]?\s*\d+\s*$/.test(text) ? Number.parseInt(text.replace(/[−–]/g, '-').replace(/\s/g, ''), 10) : NaN);
+
 /** The roll of the card (or the sheet) a value of the profile stands for; null where there is none to ask for. */
-export function profileRoll(entry: TokenSheet, label: string, kind: 'save' | 'skill' | 'other'): SheetRollRef | null {
+export function profileRoll(entry: TokenSheet, label: string, kind: 'save' | 'skill' | 'other',
+  place?: ProfilePlace): SheetRollRef | null {
   const wanted = plain(label);
   const rolls = entry.card?.rolls ?? [];
+  // A list of the card (Salvamentos, Perícias, Modificadores) names each of its rolls after the list: the n-th roll so
+  // named is the n-th value, when it shows that value.
+  if (place) {
+    const group = plain(place.group);
+    const named = rolls.map((roll, index) => ({ roll, index })).filter(({ roll }) => plain(roll.label) === group);
+    const found = named[place.position];
+    const shown = found ? valueOf(found.roll.text) : NaN;
+    if (found && (Number.isNaN(shown) || shown === place.value)) return { kind: 'card', index: found.index, text: found.roll.text };
+    // Else the run of the card's rolls that shows the whole list's values, one after another.
+    const values = rolls.map((roll) => valueOf(roll.text));
+    for (let start = 0; start + place.values.length <= values.length; start += 1) {
+      if (place.values.every((value, at) => values[start + at] === value)) {
+        const roll = rolls[start + place.position];
+        if (roll) return { kind: 'card', index: start + place.position, text: roll.text };
+      }
+    }
+  }
   // The card's roll of that name; else one whose name ends with it ("Modificadores: FOR").
   let card = rolls.findIndex((roll) => plain(roll.label) === wanted);
   if (card < 0) card = rolls.findIndex((roll) => new RegExp(`(^|[\\s:(·-])${wanted.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\)?$`).test(plain(roll.label)));
@@ -52,8 +74,8 @@ export function profileContent(entry: TokenSheet, profile: PlayProfile, doc: Doc
     if (text !== undefined) element.textContent = text;
     return element;
   };
-  const dice = (label: string, kind: 'save' | 'skill' | 'other'): HTMLElement => {
-    const ref = profileRoll(entry, label, kind);
+  const dice = (label: string, kind: 'save' | 'skill' | 'other', place?: ProfilePlace): HTMLElement => {
+    const ref = profileRoll(entry, label, kind, place);
     if (!ref) return el('span', 'pf-dice is-none');
     const button = el('button', 'pf-dice');
     button.type = 'button';
@@ -106,9 +128,9 @@ export function profileContent(entry: TokenSheet, profile: PlayProfile, doc: Doc
     if (list.length === 0) return;
     const box = section(title);
     const table = el('div', 'pf-rows');
-    for (const item of list) {
+    for (const [position, item] of list.entries()) {
       const row = el('div', 'pf-row');
-      row.append(el('span', 'pf-row-label', item.label), el('span', 'pf-row-value', signed(item.bonus)), dice(item.label, kind));
+      row.append(el('span', 'pf-row-label', item.label), el('span', 'pf-row-value', signed(item.bonus)), dice(item.label, kind, { group: title, position, value: item.bonus, values: list.map((each) => each.bonus) }));
       table.append(row);
     }
     box.append(table);
@@ -122,7 +144,7 @@ export function profileContent(entry: TokenSheet, profile: PlayProfile, doc: Doc
     profile.attributes.forEach((mod, index) => {
       const name = ATTRIBUTES[index] ?? '';
       const cell = el('div', 'pf-attribute');
-      cell.append(el('span', 'pf-attribute-name', name), el('span', 'pf-attribute-value', signed(mod)), dice(name, 'other'));
+      cell.append(el('span', 'pf-attribute-name', name), el('span', 'pf-attribute-value', signed(mod)), dice(name, 'other', { group: 'Modificadores', position: index, value: mod, values: profile.attributes ?? [] }));
       grid.append(cell);
     });
     box.append(grid);
