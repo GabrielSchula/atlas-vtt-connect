@@ -6,7 +6,7 @@
  * that name (what clicking the value on the card asked for), or the sheet's save or skill; the GM rolls only what its
  * own sheet holds. Text only, never markup.
  */
-import type { PlayProfile } from '../packages/atlas-host/src/sheets/playSheet';
+import type { PlayProfile, ProfileSkill } from '../packages/atlas-host/src/sheets/playSheet';
 import type { SheetRollRef, TokenSheet } from '../packages/atlas-host/src/sheets/sheets';
 
 /** Wires a dice button to ask the GM for `ref` (the side column's `wireRoll`). */
@@ -124,13 +124,39 @@ export function profileContent(entry: TokenSheet, profile: PlayProfile, doc: Doc
   if (restHp !== undefined) more.append(stat('PV no descanso', String(restHp)));
   if (more.hasChildNodes()) root.append(more);
 
-  const rows = (title: string, list: { label: string; bonus: number }[], kind: 'save' | 'skill'): void => {
+  const RANK_NAMES: Record<string, string> = { U: 'Destreinado', T: 'Treinado', E: 'Especialista', M: 'Mestre', L: 'Lendário' };
+  const SHORT: Record<string, string> = { Armadura: 'Arm', Outros: 'Outros' };
+  // Between a skill's name and its total: its proficiency (T +3) and the other parts of the total (DES +4, Arm −2).
+  const parts = (item: ProfileSkill): HTMLElement => {
+    const cell = el('span', 'pf-row-parts');
+    const said: string[] = [];
+    if (item.rank) {
+      const rank = el('span', `pf-rank is-${item.rank.toLowerCase()}`, item.rank);
+      const prof = el('span', 'pf-part');
+      prof.append(rank, el('span', 'pf-part-value', signed(item.prof ?? 0)));
+      cell.append(prof);
+      said.push(`${RANK_NAMES[item.rank] ?? item.rank} ${signed(item.prof ?? 0)}`);
+    }
+    for (const part of item.parts ?? []) {
+      const piece = el('span', 'pf-part');
+      piece.append(el('span', 'pf-part-label', SHORT[part.label] ?? part.label), el('span', 'pf-part-value', signed(part.value)));
+      cell.append(piece);
+      said.push(`${part.label} ${signed(part.value)}`);
+    }
+    if (said.length > 0) cell.setAttribute('aria-label', said.join(', '));
+    return cell;
+  };
+  const rows = (title: string, list: (ProfileSkill | { label: string; bonus: number })[], kind: 'save' | 'skill'): void => {
     if (list.length === 0) return;
     const box = section(title);
     const table = el('div', 'pf-rows');
+    const detailed = list.some((item) => 'parts' in item && item.parts);
+    if (detailed) table.classList.add('has-parts');
     for (const [position, item] of list.entries()) {
       const row = el('div', 'pf-row');
-      row.append(el('span', 'pf-row-label', item.label), el('span', 'pf-row-value', signed(item.bonus)), dice(item.label, kind, { group: title, position, value: item.bonus, values: list.map((each) => each.bonus) }));
+      row.append(el('span', 'pf-row-label', item.label));
+      if (detailed) row.append(parts(item));
+      row.append(el('span', 'pf-row-value', signed(item.bonus)), dice(item.label, kind, { group: title, position, value: item.bonus, values: list.map((each) => each.bonus) }));
       table.append(row);
     }
     box.append(table);

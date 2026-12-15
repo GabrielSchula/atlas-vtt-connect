@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { applySheetEdit, isPlayState, isSheetEdit, readPlayState } from '../../../packages/atlas-host/src/sheets/playSheet';
+import { applySheetEdit, isPlayState, isSheetEdit, readPlayState, readProfile } from '../../../packages/atlas-host/src/sheets/playSheet';
 import { actionGroups } from '../../../online-client/actionPanel.mts';
 import { hideCardBlocks } from '../../../online-client/cardView.mts';
 import { inventoryMain, inventorySide } from '../../../online-client/inventoryPage.mts';
+import { profileContent } from '../../../online-client/profileView.mts';
 import { ActionsView } from '../../../online-client/actionsView.mts';
 import { PF2E_ACTIONS, catalogText } from '../../../online-client/pf2eActions.mts';
 
@@ -224,5 +225,33 @@ describe('every PF2e action on the Habilidades page', () => {
     mode.dispatchEvent(new Event('change'));
     expect(visible('Fintar')).toBe(true);
     expect(visible('Andar')).toBe(false);
+  });
+});
+
+describe('a skill\'s parts (proficiency and the rest)', () => {
+  const jorge = { level: 1, stats: [0, 4, 1, 1, 1, 2], armorcheck: -2, skillsaves: { Acrobatismo: 2, Atletismo: 1, Diplomacia: 5, 'Saber (Mercantil)': 4 } };
+  it('finds the rank the total fits, with the attribute and the armor', () => {
+    const skills = readProfile(jorge)?.skills;
+    expect(skills?.[0]).toEqual({ label: 'Acrobatismo', bonus: 2, rank: 'U', prof: 0, parts: [{ label: 'DES', value: 4 }, { label: 'Armadura', value: -2 }] });
+    expect(skills?.[1]).toMatchObject({ rank: 'T', prof: 3, parts: [{ label: 'FOR', value: 0 }, { label: 'Armadura', value: -2 }] });
+    expect(skills?.[2]).toMatchObject({ rank: 'T', prof: 3, parts: [{ label: 'CAR', value: 2 }] });
+    expect(skills?.[3]).toMatchObject({ rank: 'T', parts: [{ label: 'INT', value: 1 }] });
+  });
+
+  it('takes the sheet\'s rank and attribute, and leaves the rest as Outros', () => {
+    const fm = { level: 1, stats: [0, 2, 1, 4, 1, 1], skillsaves: { Medicina: 7, Natureza: 6 }, skillattrs: { Medicina: 'INT' }, skillranks: { Natureza: 'Treinado' } };
+    const skills = readProfile(fm)?.skills;
+    expect(skills?.[0]).toMatchObject({ rank: 'T', parts: [{ label: 'INT', value: 4 }] });
+    expect(skills?.[1]).toMatchObject({ rank: 'T', prof: 3, parts: [{ label: 'SAB', value: 1 }, { label: 'Outros', value: 2 }] });
+  });
+
+  it('draws them between the name and the total', () => {
+    const profile = readProfile(jorge)!;
+    const entry = { tokenId: 't', name: 'Jorge', resources: [], sheet: null, card: { html: '', rolls: [] } };
+    const root = profileContent(entry as never, profile, document, () => undefined, undefined);
+    const row = Array.from(root.querySelectorAll('.pf-row')).find((each) => each.querySelector('.pf-row-label')?.textContent === 'Atletismo');
+    expect(row?.querySelector('.pf-rank')?.textContent).toBe('T');
+    expect(row?.querySelector('.pf-row-parts')?.textContent).toBe('T+3FOR+0Arm−2');
+    expect(row?.querySelector('.pf-row-value')?.textContent).toBe('+1');
   });
 });

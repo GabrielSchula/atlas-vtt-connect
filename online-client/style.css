@@ -1313,3 +1313,21 @@ button:disabled { opacity: 0.5; cursor: default; }
 .ab-chip[aria-pressed="true"] .ab-chip-box { background: var(--pp-gold); border-color: var(--pp-gold); }
 .ab-chip svg { height: 14px; width: auto; }
 .ab-chip:focus-visible, .ab-mode:focus-visible { outline: 2px solid var(--pp-gold); outline-offset: 1px; }
+
+/* Fork: a skill's parts between its name and its total: the proficiency (T +3) and the rest (DES +4, Arm −2). */
+.pf-rows.has-parts .pf-row { grid-template-columns: auto minmax(0, 1fr) 3.2em 30px; }
+.pf-rows.has-parts .pf-row-label { overflow-wrap: normal; }
+.pf-row-parts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 3px 9px; font: 12px var(--pp-serif); color: var(--pp-muted); font-variant-numeric: tabular-nums; }
+.pf-part { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.pf-part-label { font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; }
+.pf-rank { display: inline-grid; place-items: center; width: 17px; height: 17px; border: 1px solid var(--pp-line); border-radius: 3px; font: 700 10.5px var(--pp-serif); color: var(--pp-muted); }
+.pf-rank.is-t { color: #f2e8d2; border-color: #8a7350; background: rgba(168, 138, 90, 0.18); }
+.pf-rank.is-e { color: #f2e8d2; border-color: #5b7fa8; background: rgba(91, 127, 168, 0.25); }
+.pf-rank.is-m { color: #f2e8d2; border-color: #8d5ba8; background: rgba(141, 91, 168, 0.25); }
+.pf-rank.is-l { color: #f2e8d2; border-color: #b88a2e; background: rgba(184, 138, 46, 0.3); }
+
+/* Fork: a line whose buttons do not fit beside its name (Recordar Conhecimento) puts them on their own line under it. */
+.ab-line { flex-wrap: wrap; row-gap: 0; }
+.ab-line > .ab-head { flex: 1 1 14em; min-width: 0; }
+.ab-line > .ab-buttons { flex: 0 1 auto; max-width: 100%; margin-left: auto; }
+.ab-line > .ab-buttons.is-many { flex-basis: 100%; justify-content: flex-start; padding: 0 0 6px 12px; }

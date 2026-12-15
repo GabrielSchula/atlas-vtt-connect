@@ -82,13 +82,65 @@ export interface PlayProfile {
   saves: { label: string; bonus: number }[];
   /** The six modifiers, FOR to CAR; absent where the sheet has none. */
   attributes?: number[];
-  skills: { label: string; bonus: number }[];
+  /** A skill's total, with its proficiency (U, T, E, M, L and its bonus) and the parts that make the rest of it. */
+  skills: ProfileSkill[];
   spellDc?: number;
   spellAttack?: number;
   /** Proficiências, Sentidos, Idiomas, Resistências: those the sheet fills. */
   facts: { label: string; text: string }[];
 }
-export const PROFILE_LIMITS = { word: 80, keywords: 12, bonuses: 40, fact: 600 } as const;
+export interface ProfileSkill {
+  label: string;
+  bonus: number;
+  rank?: SkillRank;
+  /** The proficiency bonus: 0 untrained, the level + 2, 4, 6 or 8 trained to legendary. */
+  prof?: number;
+  /** The attribute's modifier (FOR…CAR), the armor's check penalty, the rest (items, a class feature). */
+  parts?: { label: string; value: number }[];
+}
+export type SkillRank = 'U' | 'T' | 'E' | 'M' | 'L';
+export const SKILL_RANKS: readonly SkillRank[] = ['U', 'T', 'E', 'M', 'L'];
+export const PROFILE_LIMITS = { word: 80, keywords: 12, bonuses: 40, fact: 600, parts: 4 } as const;
+
+const ATTRIBUTE_NAMES = ['FOR', 'DES', 'CON', 'INT', 'SAB', 'CAR'] as const;
+const plainWord = (text: string): string => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+/** Each PF2e skill's attribute (the sheets' Portuguese names; a Saber is Inteligência). */
+const SKILL_ATTRIBUTE: Record<string, number> = {
+  acrobatismo: 1, arcanismo: 3, atletismo: 0, manufatura: 3, dissimulacao: 5, diplomacia: 5, intimidacao: 5, medicina: 4,
+  natureza: 4, ocultismo: 3, performance: 5, religiao: 4, sociedade: 3, furtividade: 1, sobrevivencia: 4, ladroagem: 1,
+};
+/** The skills an armor's check penalty falls on (FOR and DES skills with the attack-free checks). */
+const ARMOR_SKILLS = new Set(['acrobatismo', 'atletismo', 'furtividade', 'ladroagem']);
+const RANK_WORDS: Record<string, SkillRank> = {
+  u: 'U', t: 'T', e: 'E', m: 'M', l: 'L', destreinado: 'U', treinado: 'T', especialista: 'E', mestre: 'M', lendario: 'L',
+};
+
+/**
+ * A skill's parts: its attribute's modifier, the armor's penalty and its proficiency. The rank is the sheet's
+ * (`skillranks`) or the one the rest of the total fits (0, level + 2/4/6/8); `skillattrs` names another attribute where
+ * a feature lets the skill use one (the Cirurgião's Medicina with INT). What is left, an item's bonus, is "Outros".
+ */
+function skillParts(label: string, bonus: number, fm: Rec, attributes: number[] | undefined, level: number | undefined): ProfileSkill {
+  const key = plainWord(label);
+  const overrides = isObject(fm.skillattrs) ? fm.skillattrs : {};
+  const override = Object.entries(overrides).find(([name]) => plainWord(name) === key)?.[1];
+  const named = typeof override === 'string' ? ATTRIBUTE_NAMES.indexOf(override.trim().toUpperCase() as typeof ATTRIBUTE_NAMES[number]) : -1;
+  const index = named >= 0 ? named : key.startsWith('saber') ? 3 : SKILL_ATTRIBUTE[key];
+  if (index === undefined || !attributes || level === undefined) return { label, bonus };
+  const mod = attributes[index] ?? 0;
+  const armor = ARMOR_SKILLS.has(key) && named < 0 ? Math.min(0, whole(fm.armorcheck, -10, 0) ?? 0) : 0;
+  const ranks = isObject(fm.skillranks) ? fm.skillranks : {};
+  const given = Object.entries(ranks).find(([name]) => plainWord(name) === key)?.[1];
+  const profOf = (rank: SkillRank): number => (rank === 'U' ? 0 : level + 2 * SKILL_RANKS.indexOf(rank));
+  let rank: SkillRank | undefined = typeof given === 'string' ? RANK_WORDS[plainWord(given)] : undefined;
+  if (!rank) rank = SKILL_RANKS.find((candidate) => profOf(candidate) === bonus - mod - armor);
+  const parts: { label: string; value: number }[] = [{ label: ATTRIBUTE_NAMES[index] ?? '', value: mod }];
+  if (armor) parts.push({ label: 'Armadura', value: armor });
+  const prof = rank ? profOf(rank) : 0;
+  const rest = bonus - mod - armor - prof;
+  if (rest !== 0) parts.push({ label: 'Outros', value: rest });
+  return rank ? { label, bonus, rank, prof, parts } : { label, bonus, parts };
+}
 
 export interface PlayMission {
   name: string;
@@ -249,9 +301,9 @@ export function readProfile(fm: Rec): PlayProfile | null {
     heroPoints: whole(fm.heropoints, 0, 99), spellDc: whole(fm.spelldc), spellAttack: whole(fm.spellattack), level: whole(fm.level, -1, 30),
   };
   const saves = profileBonuses(fm.saves);
-  const skills = profileBonuses(fm.skillsaves);
   const stats = Array.isArray(fm.stats) ? fm.stats.slice(0, 6).map((value) => whole(value)) : [];
   const attributes = stats.length === 6 && stats.every((value) => value !== undefined) ? stats : undefined;
+  const skills = profileBonuses(fm.skillsaves).map(({ label, bonus }) => skillParts(label, bonus, fm, attributes, numbers.level));
   if (numbers.ac === undefined && numbers.perception === undefined && saves.length === 0 && skills.length === 0 && !attributes) return null;
   const facts: { label: string; text: string }[] = [];
   for (const [key, label] of [['proficiencies', 'Proficiências'], ['senses', 'Sentidos'], ['languages', 'Idiomas'], ['resistances', 'Resistências']] as const) {
@@ -284,6 +336,10 @@ function isProfile(value: unknown): value is PlayProfile {
     && words(value.keywords, PROFILE_LIMITS.keywords)
     && (value.speed === undefined || isText(value.speed, PROFILE_LIMITS.word))
     && bonusList(value.saves) && bonusList(value.skills)
+    && (value.skills as Rec[]).every((skill) => (skill.rank === undefined || SKILL_RANKS.includes(skill.rank as SkillRank))
+      && (skill.prof === undefined || isInt(skill.prof, 0, 99))
+      && (skill.parts === undefined || (Array.isArray(skill.parts) && skill.parts.length <= PROFILE_LIMITS.parts
+        && skill.parts.every((part) => isObject(part) && isText(part.label, PROFILE_LIMITS.word) && isInt(part.value, -999, 999)))))
     && (value.attributes === undefined || (Array.isArray(value.attributes) && value.attributes.length === 6 && value.attributes.every((mod) => isInt(mod, -999, 999))))
     && Array.isArray(value.facts) && value.facts.length <= 4
     && value.facts.every((fact) => isObject(fact) && isText(fact.label, PROFILE_LIMITS.word) && isText(fact.text, PROFILE_LIMITS.fact));

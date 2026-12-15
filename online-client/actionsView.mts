@@ -268,6 +268,7 @@ export class ActionsView {
       });
       if (open) detail.append(bookBlock(doc, action, groupTitle));
       buttons.classList.add('ab-buttons');
+      buttons.classList.toggle('is-many', buttons.childElementCount > 3);
       const line = el('div', 'ab-line');
       line.append(head, buttons);
       row.append(line, detail);
