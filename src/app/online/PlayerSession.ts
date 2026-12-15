@@ -15,7 +15,8 @@ import type { SceneCamera } from './scene/sceneCamera';
 import type { PlayerScene, ScenePoint } from './scene/sceneTypes';
 import type { DiceLogEntry, OfferedDiceRules, PhysicalRoll, PlayerLaser } from './tools/toolMessages';
 import type { AdvantageSide, SheetRollRef, TokenSheet } from '../../../packages/atlas-host/src/sheets/sheets';
-import type { PinNoteAnswer } from './tools/pinNotes';
+import type { PinNote, PinNoteAnswer } from './tools/pinNotes';
+import type { WorldMaps } from './tools/worldMaps';
 import type { PlayerPing } from './tools/pings';
 import type { MapTemplate } from './tools/templates';
 import type { MapSpell, SpellChange, SpellRequest } from './tools/spells';
@@ -97,6 +98,10 @@ export interface PlayerSessionOptions {
   onFxState?(sceneId: string, effects: readonly FxEffect[]): void;
   /** The session's Strike animation files, to fetch and keep (fork, `fx-files`). */
   onFxFiles?(ids: readonly string[]): void;
+  /** The campaign's world maps, as the player asked (fork, `world-map`). */
+  onWorldMap?(maps: WorldMaps): void;
+  /** A world map pin's note, as the player asked (fork, `world-note`). */
+  onWorldNote?(answer: { mapId: string; pinId: string; note: PinNote | null }): void;
   /** Someone else's ping, for the scene `sceneId`. */
   onPing?(ping: PlayerPing): void;
   /**
@@ -262,6 +267,20 @@ export class PlayerSession {
     const scene = this.inbox.scene;
     if (this.finished || this.state.status !== 'admitted' || !this.link || !scene) return false;
     this.link.send('control', encodeControl({ v: 1, type: 'map-ping', sceneId: scene.sceneId, x, y }));
+    return true;
+  }
+
+  /** Fork: asks the GM for the campaign's world maps (the Mapa page); false when it cannot go. */
+  sendWorldMapRequest(): boolean {
+    if (this.finished || this.state.status !== 'admitted' || !this.link) return false;
+    this.link.send('control', encodeControl({ v: 1, type: 'world-map-request' }));
+    return true;
+  }
+
+  /** Fork: asks the GM for the note of a world map pin; false when it cannot go. */
+  sendWorldNoteRequest(mapId: string, pinId: string): boolean {
+    if (this.finished || this.state.status !== 'admitted' || !this.link) return false;
+    this.link.send('control', encodeControl({ v: 1, type: 'world-note-request', mapId, pinId }));
     return true;
   }
 
@@ -481,6 +500,12 @@ export class PlayerSession {
         break;
       case 'fx-files':
         this.options.onFxFiles?.(message.ids);
+        break;
+      case 'world-map':
+        this.options.onWorldMap?.(message.maps);
+        break;
+      case 'world-note':
+        this.options.onWorldNote?.({ mapId: message.mapId, pinId: message.pinId, note: message.note });
         break;
       case 'token-sheets':
         this.options.onSheets?.(message.entries);

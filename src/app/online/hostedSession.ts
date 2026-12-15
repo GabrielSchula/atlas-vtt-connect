@@ -4,6 +4,7 @@
  * players' dice and lasers (B7) are optional parts: each starts only when its dep is given, and without
  * it the session runs without that feature (no token assignments, no dice, no lasers relayed).
  */
+import { WorldMapHost, type WorldMapHostOptions } from './tools/WorldMapHost';
 import { PlayerColors } from './tools/playerColors';
 import type { DiceRollResult, ViewsApi } from '@atlas-vtt/api-types';
 import { Notice } from 'obsidian';
@@ -114,6 +115,8 @@ export interface OptionalParts {
   notes?: (context: HostedContext) => HostedPart;
   /** Fork: Combat+'s animated effects per map, as the vault's hook tells them (`FxHost`); returns the stop. */
   fxSource?: (listener: FxListener) => () => void;
+  /** Fork: the campaign's world maps for the players' Mapa page (`WorldMapHost`); without it the page shows none. */
+  worldMap?: Pick<WorldMapHostOptions, 'read' | 'readNote'>;
 }
 
 export interface HostEnvironment extends OptionalParts {
@@ -256,10 +259,15 @@ export async function hostSession(env: HostEnvironment, sharing: HostedSharingHo
   // Serves the images of the scene players have, over each player's assets channel.
   // Fork: the files of players' Strike animations (Combat+'s), which every player may fetch, beside a cutscene's.
   const strikeFiles = new StrikeFiles({ session: scenes, videoIdFor: (path) => registry.videoIdFor(path) });
+  // Fork: the campaign's world maps (the players' Mapa page), whose images every player who asked may fetch.
+  const worldMaps = env.worldMap ? new WorldMapHost({
+    session: scenes, read: env.worldMap.read, readNote: env.worldMap.readNote,
+    idFor: (path) => registry.idFor(path), onIdsChange: (listener) => registry.onChange(listener),
+  }) : null;
   const grants = {
-    assetsFor: (playerId: string): ReadonlySet<string> => new Set([...cutsceneSender.assetsFor(playerId), ...strikeFiles.assetsFor(playerId)]),
+    assetsFor: (playerId: string): ReadonlySet<string> => new Set([...cutsceneSender.assetsFor(playerId), ...strikeFiles.assetsFor(playerId), ...(worldMaps?.assetsFor(playerId) ?? [])]),
     onAssetsChange: (listener: () => void): (() => void) => {
-      const stops = [cutsceneSender.onAssetsChange(listener), strikeFiles.onAssetsChange(listener)];
+      const stops = [cutsceneSender.onAssetsChange(listener), strikeFiles.onAssetsChange(listener), ...(worldMaps ? [worldMaps.onAssetsChange(listener)] : [])];
       return () => stops.forEach((stopIt) => stopIt());
     },
   };
@@ -312,7 +320,7 @@ export async function hostSession(env: HostEnvironment, sharing: HostedSharingHo
     assetServer.stop();
     fx?.stop();
     strikeFiles.stop();
-    for (const part of given([doors, arViews, notes, templates, pings, sheets, tokenControl, laser, dice])) part.stop();
+    for (const part of given([worldMaps, doors, arViews, notes, templates, pings, sheets, tokenControl, laser, dice])) part.stop();
     colors.stop();
     cutsceneSender.stop();
     boardSender.stop();
@@ -337,7 +345,7 @@ export async function hostSession(env: HostEnvironment, sharing: HostedSharingHo
     strikeFiles.start();
     fx?.start();
     assetServer.start();
-    for (const part of given([tokenControl, dice, laser, sheets, pings, templates, notes, arViews, doors])) {
+    for (const part of given([tokenControl, dice, laser, sheets, pings, templates, notes, arViews, doors, worldMaps])) {
       part.start();
       parts.push(part);
     }

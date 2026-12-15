@@ -123,11 +123,16 @@ export class AssetLoader implements PlayerAssetHandler {
     this.want();
   }
 
-  /** Fork: the session's Strike animation files (`fx-files`), wanted beside the scene's while the session lasts. */
+  /**
+   * Fork: files wanted beside the scene's while the session lasts, by who wants them: the session's Strike animation
+   * files (`fx-files`, `fx`) and the world maps' images (the Mapa page, `world`).
+   */
+  private readonly extras = new Map<string, readonly string[]>();
   private extra: readonly string[] = [];
 
-  setExtra(ids: readonly string[]): void {
-    this.extra = ids;
+  setExtra(ids: readonly string[], key = 'fx'): void {
+    this.extras.set(key, ids);
+    this.extra = [...new Set([...this.extras.values()].flat())];
     this.want();
   }
 

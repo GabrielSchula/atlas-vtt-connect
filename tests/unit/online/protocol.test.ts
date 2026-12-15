@@ -115,8 +115,8 @@ describe('online protocol', () => {
     });
   });
 
-  it('names what players may send: a resync, a token move, a dice roll, a laser, a roll from their sheet, a ping, a template, a pin they open, a door request, the 3D board and their phone in AR and its survey of the table', () => {
-    expect([...PLAYER_MESSAGE_TYPES].sort()).toEqual(['ar-survey', 'ar-view', 'board-request', 'cutscene-ready', 'dice-result', 'dice-roll', 'door-request', 'laser', 'map-ping', 'map-spell', 'map-template', 'note-request', 'player-color', 'save-roll', 'scene-resync', 'sheet-attack', 'sheet-damage', 'sheet-edit', 'sheet-roll', 'sheet-use', 'token-move']);
+  it('names what players may send: a resync, a token move, a dice roll, a laser, a roll from their sheet, a ping, a template, a pin they open, a door request, the 3D board and their phone in AR and its survey of the table, and the world maps and their notes', () => {
+    expect([...PLAYER_MESSAGE_TYPES].sort()).toEqual(['ar-survey', 'ar-view', 'board-request', 'cutscene-ready', 'dice-result', 'dice-roll', 'door-request', 'laser', 'map-ping', 'map-spell', 'map-template', 'note-request', 'player-color', 'save-roll', 'scene-resync', 'sheet-attack', 'sheet-damage', 'sheet-edit', 'sheet-roll', 'sheet-use', 'token-move', 'world-map-request', 'world-note-request']);
   });
 
   describe('dice-result and the dice offer', () => {

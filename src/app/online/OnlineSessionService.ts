@@ -1,5 +1,6 @@
 import type { BoardSession } from './tools/BoardSessionHub';
 import { readPinNote } from './atlas/pinNoteReader';
+import { readWorldTree } from './atlas/worldMapReader';
 import { NoteHost } from './tools/NoteHost';
 import type { ResourceVisibilitySource } from './scene/resourceVisibility';
 import type { App } from 'obsidian';
@@ -149,6 +150,8 @@ export class OnlineSessionService {
         // The vault's notes: a readable pin's note goes to the player who opens it.
         notes: deps.notes ?? (({ session, projection }) => new NoteHost({ session, projection, read: (notePath, mapPath) => readPinNote(this.app, notePath, mapPath) })),
         ...(deps.laser ? { laser: deps.laser } : {}),
+        // Fork: the campaign's world maps, for the players' Mapa page.
+        worldMap: deps.worldMap ?? { read: () => readWorldTree(this.app), readNote: (notePath, mapPath) => readPinNote(this.app, notePath, mapPath) },
         ...(deps.attachBoard ? { attachBoard: deps.attachBoard } : {}),
         ...(deps.resourceShows ? { resourceShows: deps.resourceShows } : {}),
         ...(deps.people ? { people: deps.people } : {}),

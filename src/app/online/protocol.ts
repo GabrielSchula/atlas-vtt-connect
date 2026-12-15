@@ -3,6 +3,7 @@
  * imports nothing but the scene wire format beside it: no Obsidian, no PIXI, no PeerJS.
  */
 import type { SceneCamera } from './scene/sceneCamera';
+import { isWorldAlias, isWorldMaps, type WorldMaps } from './tools/worldMaps';
 import type { DiceSelection } from '@atlas-vtt/shared/rules';
 import type { PlayerDrawing, PlayerFogOp, PlayerScene, PlayerSceneBody, ScenePatchBody, ScenePoint } from './scene/sceneTypes';
 import {
@@ -207,6 +208,14 @@ export type ControlMessage =
   | { v: 1; type: 'map-refused'; what: 'template' | 'spell'; reason: MeasureRefusal }
   /** Player to GM, on admission and when they pick another: their own colour (`tools/playerColors.ts`), one of the laser swatches. */
   | { v: 1; type: 'player-color'; color: string }
+  /** Player to GM (fork): send me the campaign's world map and the maps its pins lead to (the Mapa page). */
+  | { v: 1; type: 'world-map-request' }
+  /** GM to the player who asked (fork, `tools/worldMaps.ts`): the world maps, by alias; again when an image is ready. */
+  | { v: 1; type: 'world-map'; maps: WorldMaps }
+  /** Player to GM (fork): open the note of a readable pin of a world map they were sent. */
+  | { v: 1; type: 'world-note-request'; mapId: string; pinId: string }
+  /** GM to the player who asked (fork): that pin's note, or null. */
+  | { v: 1; type: 'world-note'; mapId: string; pinId: string; note: PinNote | null }
   /** Player to GM: open the note of a readable pin of the scene they have, by the pin's alias. */
   | { v: 1; type: 'note-request'; sceneId: string; pinId: string }
   /** GM to the player who asked: the pin's note (`tools/pinNotes.ts`), or null when it cannot be read or is no longer theirs to read. */
@@ -246,6 +255,7 @@ type Vec3 = { x: number; y: number; z: number };
 /** What an admitted player may send besides `ping`, `pong` and `bye`; the GM drops every other type from a player. */
 export const PLAYER_MESSAGE_TYPES: ReadonlySet<ControlMessage['type']> = new Set<ControlMessage['type']>([
   'scene-resync', 'token-move', 'dice-roll', 'dice-result', 'laser', 'sheet-roll', 'sheet-edit', 'sheet-attack', 'sheet-damage', 'sheet-use', 'save-roll', 'map-ping', 'map-template', 'note-request', 'board-request', 'ar-view', 'ar-survey', 'map-spell', 'player-color', 'cutscene-ready', 'door-request',
+  'world-map-request', 'world-note-request',
 ]);
 
 export type Decoded =
@@ -340,6 +350,10 @@ const VALIDATORS: Record<ControlMessage['type'], (m: Fields) => boolean> = {
   'player-color': (m) => isLaserColor(m.color),
   'map-ping': (m) => isSceneId(m.sceneId) && isPingPoint(m) && (m.from === undefined || isSceneId(m.from)) && (m.color === undefined || isLaserColor(m.color)),
   'note-request': (m) => isSceneId(m.sceneId) && isSceneId(m.pinId),
+  'world-map-request': () => true,
+  'world-map': (m) => isWorldMaps(m.maps),
+  'world-note-request': (m) => isWorldAlias(m.mapId) && isWorldAlias(m.pinId),
+  'world-note': (m) => isWorldAlias(m.mapId) && isWorldAlias(m.pinId) && (m.note === null || isPinNote(m.note)),
   'pin-note': (m) => isSceneId(m.sceneId) && isSceneId(m.pinId) && (m.note === null || isPinNote(m.note)),
   // The dice fields are optional extras: bad ones are dropped on decode (`decodeControl`), never the offer.
   'board-offer': (m) => typeof m.available === 'boolean',

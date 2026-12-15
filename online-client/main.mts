@@ -52,6 +52,7 @@ import { Menu } from './menu.mts';
 import { PageToolbar } from './toolbar.mts';
 import { pictureOf } from './initiativeView.mts';
 import { TurnBannerView } from './turnBannerView.mts';
+import { WorldMapPage } from './worldMapPage.mts';
 
 const VERSION = '0.1.0';
 
@@ -241,10 +242,17 @@ const actions = new ActionsView({
 });
 // Fork: the player's pages, numbered as Atlas Online's (1 Mesa, 2 Personagem, 3 Habilidades, 4 Inventário): a side
 // column with the character (or, on Inventário, the purse and slots) and the page beside it. Keys 1–4 switch.
-type PlayerPage = 'table' | 'character' | 'abilities' | 'inventory';
-const PAGE_TITLES: Record<PlayerPage, string> = { table: 'Mesa', character: 'Personagem', abilities: 'Habilidades', inventory: 'Inventário' };
+type PlayerPage = 'table' | 'character' | 'abilities' | 'inventory' | 'map';
+const PAGE_TITLES: Record<PlayerPage, string> = { table: 'Mesa', character: 'Personagem', abilities: 'Habilidades', inventory: 'Inventário', map: 'Mapa' };
 const SIDE_HIDDEN = ['name', 'attacks', 'actions', 'reactions', 'features', 'feats', 'magic', 'items', 'usos', 'money', 'moedas', 'bulk'] as const;
 let activePage: PlayerPage = 'table';
+// Fork: the Mapa page (stage 2): the campaign's world map and the maps its pins lead to.
+const worldMap = new WorldMapPage({
+  root: element<HTMLElement>('pp-map'),
+  imageUrl: (id) => urlOf(loader.image(id)),
+  request: () => session?.sendWorldMapRequest() ?? false,
+  openNote: (mapId, pinId) => session?.sendWorldNoteRequest(mapId, pinId) ?? false,
+});
 let changingPage = false;
 const page = element<HTMLElement>('player-page');
 const pickedSheet = (): TokenSheet | undefined => sheetEntries.find((entry) => entry.tokenId === sideSheet.pickedToken) ?? sheetEntries[0];
@@ -316,6 +324,8 @@ function showPage(next: PlayerPage): void {
   element<HTMLElement>('pp-abilities').hidden = next !== 'abilities';
   element<HTMLElement>('pp-inventory').hidden = next !== 'inventory';
   element<HTMLElement>('pp-inventory-side').hidden = next !== 'inventory';
+  element<HTMLElement>('pp-map').hidden = next !== 'map';
+  worldMap.show(next === 'map');
   sideSheet.setOpen(next === 'character' || next === 'abilities');
   pageActions.pick(sideSheet.pickedToken);
   pageActions.show(next === 'abilities');
@@ -335,7 +345,7 @@ document.addEventListener('keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || event.repeat || table.hidden) return;
   const target = event.target as HTMLElement | null;
   if (target && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable)) return;
-  const pages: PlayerPage[] = ['table', 'character', 'abilities', 'inventory'];
+  const pages: PlayerPage[] = ['table', 'character', 'abilities', 'inventory', 'map'];
   const next = pages[Number.parseInt(event.key, 10) - 1];
   if (!next || !/^[1-9]$/.test(event.key)) return;
   event.preventDefault();
@@ -442,6 +452,7 @@ const loader: AssetLoader = new AssetLoader({
       assetsFrame = null;
       panel.showProgress(loader.progress());
       map?.refresh();
+      worldMap.refresh();
     });
   },
 });
@@ -526,7 +537,10 @@ function show(view: PageScreen): void {
 
 function render(state: PlayerSessionState): void {
   log.event('status', { status: state.status, reason: state.reason, players: state.players.length });
+  const admittedNow = state.status === 'admitted' && sessionState?.status !== 'admitted';
   sessionState = state;
+  // Fork: the Mapa page open as the player is admitted asks for the maps then.
+  if (admittedNow && activePage === 'map') window.setTimeout(() => worldMap.show(true), 0);
   // Only an admitted player drags tokens and uses the tools: reconnecting or ended cancels a gesture.
   map?.setConnected(state.status === 'admitted');
   // The session's order of players decides whose laser has which colour.
@@ -648,6 +662,12 @@ if (!target) {
       onSaveAsk: (ask) => saves.receive(ask),
       onFxState: (sceneId, effects) => map.receiveFxState(sceneId, effects),
       onFxFiles: (ids) => loader.setExtra(ids),
+      // Fork: the campaign's world maps (the Mapa page) and their images.
+      onWorldMap: (maps) => {
+        loader.setExtra(maps.maps.flatMap((each) => (each.asset ? [each.asset] : [])), 'world');
+        worldMap.receive(maps);
+      },
+      onWorldNote: (answer) => worldMap.receiveNote(answer),
       onSheets: (entries) => {
         sheetEntries = entries;
         sheets.receive(entries);
