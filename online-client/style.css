@@ -1029,6 +1029,56 @@ button:disabled { opacity: 0.5; cursor: default; }
 .dice-card, .dice-throw-header { pointer-events: auto; cursor: grab; }
 .top-stack.is-moving .dice-card, .top-stack.is-moving .dice-throw-header { cursor: grabbing; }
 .top-stack.is-moving * { animation: none !important; }
+
+/* Player pages: the beta's clear table / character / abilities / inventory navigation,
+   backed by Connect's existing sheet, action and item state. */
+.player-nav {
+  position: absolute; top: max(12px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 8;
+  display: flex; gap: 3px; max-width: calc(100% - 24px); padding: 5px;
+  background: var(--card); border: var(--panel-border) solid var(--border); border-radius: 18px; box-shadow: var(--shadow);
+  overflow-x: auto; scrollbar-width: thin; touch-action: pan-x;
+}
+.player-nav button {
+  flex: none; min-height: 36px; padding: 6px 14px; border-radius: 12px;
+  background: transparent; color: var(--muted); font-size: 13px; font-weight: 650; white-space: nowrap;
+}
+.player-nav button:hover { color: var(--text); background: var(--hover); }
+.player-nav button[aria-current="page"] { color: var(--text); background: var(--hover); box-shadow: inset 0 0 0 1px var(--border); }
+.player-nav button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.player-page {
+  position: absolute; inset: 0; z-index: 4; overflow-y: auto; touch-action: pan-y;
+  padding: 86px clamp(12px, 3vw, 36px) 40px; background: var(--bg); user-select: text; -webkit-user-select: text;
+}
+.player-page-header, .player-page-content { width: min(100%, 1140px); margin-inline: auto; }
+.player-page-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+.player-page-header h2 { margin: 0; font-size: clamp(22px, 2.5vw, 32px); line-height: 1.2; }
+.player-page-header button { min-height: 36px; padding: 6px 12px; border: 1px solid var(--border); background: var(--card); color: var(--text); }
+.player-sheet-page, .player-actions-page { min-width: 0; padding: clamp(12px, 2vw, 24px); background: var(--card); border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow); }
+.player-page :is(#page-sheet-trigger, #page-actions-trigger) { display: none !important; }
+.player-sheet-page { --play-surface: color-mix(in oklch, var(--text) 4%, var(--card)); --play-line: color-mix(in oklch, var(--text) 9%, transparent); --play-red: #d0473f; --play-green: #2e9a62; --play-amber: #d08a1c; --play-blue: #4b86d8; display: grid; gap: 12px; }
+.player-sheet-page .sheet-header { border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+.player-actions-page { display: grid; gap: 12px; }
+.player-actions-list { position: static; inset: auto; width: 100%; max-height: none; overflow: visible; padding: 0; border: 0; border-radius: 0; box-shadow: none; }
+.player-actions-list .actions-title { margin: 18px 0 8px; font-size: 13px; }
+.player-actions-list .actions-row { padding: 10px 0; }
+.player-actions-list .actions-name { font-size: 15px; }
+.player-page-empty { margin: 0; padding: 24px; color: var(--muted); text-align: center; }
+.pf2e-action-icon { display: inline-flex; align-items: center; vertical-align: -0.24em; margin-inline-start: 0.35em; color: var(--accent); }
+.pf2e-action-icon svg { display: block; height: 1.2em; width: auto; }
+.table:not([data-page="table"]) .top-bar { z-index: 7; }
+.table:not([data-page="table"]) :is(.toolbar, .dice-tray, .top-stack, .view-buttons, .board-buttons) { display: none !important; }
+.table.is-cutscene :is(.player-nav, .player-page) { display: none !important; }
+@media (max-width: 1100px) {
+  .player-nav { top: calc(max(12px, env(safe-area-inset-top)) + 58px); }
+  .player-page { padding-top: 142px; }
+}
+@media (max-width: 600px) {
+  .player-nav { width: calc(100% - 24px); justify-content: flex-start; }
+  .player-nav button { flex: 1 0 auto; padding-inline: 11px; }
+  .player-page-header { align-items: flex-start; }
+  .player-page-header button { font-size: 12px; }
+  .player-sheet-page, .player-actions-page { padding: 12px; }
+}
 /* Fork: a burst's area under the pointer while a Usar waits for its spot (mapView.pickPoint). */
 .aim-ring {
   position: fixed; z-index: 3; transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none;

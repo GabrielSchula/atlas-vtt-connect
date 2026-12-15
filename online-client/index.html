@@ -54,6 +54,35 @@
         <button id="menu-button" class="icon-button" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menu">☰</button>
       </div>
     </header>
+    <nav id="player-nav" class="player-nav" aria-label="Telas do jogador">
+      <button type="button" data-page="table" aria-current="page">Mesa</button>
+      <button type="button" data-page="character">Personagem</button>
+      <button type="button" data-page="abilities">Habilidades</button>
+      <button type="button" data-page="inventory">Inventário</button>
+    </nav>
+    <section id="player-page" class="player-page" aria-label="Personagem" hidden>
+      <div class="player-page-header">
+        <h2 id="player-page-title">Personagem</h2>
+        <button id="player-page-close" type="button" aria-label="Voltar para a mesa">Voltar à mesa</button>
+      </div>
+      <div class="player-page-content">
+        <section id="page-sheet" class="player-sheet-page" aria-label="Ficha do personagem" hidden>
+          <button id="page-sheet-trigger" type="button" hidden>Ficha</button>
+          <div class="sheet-header">
+            <h2>Sua ficha</h2>
+            <button id="page-sheet-close" class="icon-button" type="button" aria-label="Fechar ficha">×</button>
+          </div>
+          <div id="page-sheet-tabs" class="sheet-tabs" hidden></div>
+          <p id="page-sheet-empty" class="player-page-empty" hidden>Nenhuma ficha vinculada ao seu personagem.</p>
+          <div id="page-sheet-body" class="sheet-body"></div>
+        </section>
+        <section id="page-actions" class="player-actions-page" aria-label="Habilidades" hidden>
+          <button id="page-actions-trigger" type="button" hidden>Ações</button>
+          <p id="page-actions-empty" class="player-page-empty" hidden>Nenhuma habilidade disponível nesta ficha.</p>
+          <div id="page-actions-list" class="actions-menu player-actions-list" role="region" aria-label="Ações e habilidades" hidden></div>
+        </section>
+      </div>
+    </section>
     <!-- A cutscene: the black the 2D map fades into, the curtain of a browser that cannot draw it, and Back to AR for room AR. -->
     <div id="cutscene-overlay" class="cutscene-overlay" hidden></div>
     <div id="cutscene-curtain" class="cutscene-curtain" role="status" hidden></div>

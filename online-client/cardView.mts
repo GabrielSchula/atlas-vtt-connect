@@ -4,6 +4,7 @@
  * of, drawn in a shadow root so its styles and the page's never meet. Shared with the Obsidian scene tab.
  */
 import { CARD_ATTRIBUTES, CARD_DROPPED, CARD_ELEMENTS, IMAGE_DATA_URL, safeCss, type CardRoll, type SheetCard } from '../packages/atlas-host/src/sheets/sheetCards';
+import { cardActionIcons } from './actionIcons.mts';
 
 /** `html` as a fragment of `doc` holding only what a card may hold. */
 export function sanitizeCardHtml(html: string, doc: Document): DocumentFragment {
@@ -59,7 +60,9 @@ export type CardRollBinder = (link: HTMLElement, index: number, roll: CardRoll) 
 const GUARD = `
 :host { display: block !important; position: relative !important; contain: layout paint !important; overflow: hidden !important; }
 .atlas-statblock { border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: transparent !important; }
-.atlas-statblock-body { padding: 0 !important; background: transparent !important; }`;
+.atlas-statblock-body { padding: 0 !important; background: transparent !important; }
+.pf2e-action-icon { display: inline-flex; align-items: center; vertical-align: -0.24em; margin-inline-start: 0.35em; color: var(--text-accent, currentColor); }
+.pf2e-action-icon svg { display: block; height: 1.2em; width: auto; }`;
 
 /**
  * Draws `card` in `host`'s shadow root, in the theme of the document it is in: within wrappers standing in for that
@@ -99,6 +102,7 @@ export function renderCard(host: HTMLElement, card: SheetCard, bind: CardRollBin
     html.style.setProperty(name, safeCss(value));
   }
   body.append(sanitizeCardHtml(card.html, doc));
+  cardActionIcons(body, doc);
   for (const element of Array.from(body.querySelectorAll<HTMLElement | SVGElement>('[style]'))) {
     const inline = element.getAttribute('style') ?? '';
     element.removeAttribute('style');

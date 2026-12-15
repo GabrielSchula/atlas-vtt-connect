@@ -234,6 +234,50 @@ const actions = new ActionsView({
   onStrike: (ask) => strikes?.aim(ask),
   onUse: (tokenId, name, bonus) => uses.use(tokenId, name, bonus ?? 0),
 });
+type PlayerPage = 'table' | 'character' | 'abilities' | 'inventory';
+let activePage: PlayerPage = 'table';
+let changingPage = false;
+const page = element<HTMLElement>('player-page');
+const pageSheet = new SheetView({
+  panel: element('page-sheet'), body: element('page-sheet-body'), tabs: element('page-sheet-tabs'),
+  closeButton: element('page-sheet-close'), toggleButton: element('page-sheet-trigger'),
+  onRoll: (tokenId, roll) => session?.sendSheetRoll(tokenId, roll) ?? false,
+  onEdit: (tokenId, edit) => session?.sendSheetEdit(tokenId, edit) ?? false,
+  onUse: (tokenId, name, bonus) => { showPage('table'); uses.use(tokenId, name, bonus ?? 0); },
+  onClose: () => { if (!changingPage && activePage !== 'table') showPage('table'); },
+});
+const pageActions = new ActionsView({
+  button: element<HTMLButtonElement>('page-actions-trigger'), menu: element('page-actions-list'), page: true,
+  onRoll: (tokenId, roll) => session?.sendSheetRoll(tokenId, roll) ?? false,
+  onStrike: (ask) => { showPage('table'); strikes?.aim(ask); },
+  onUse: (tokenId, name, bonus) => { showPage('table'); uses.use(tokenId, name, bonus ?? 0); },
+  onClose: () => { if (!changingPage && activePage === 'abilities') showPage('table'); },
+});
+function showPage(next: PlayerPage): void {
+  if (changingPage) return;
+  changingPage = true;
+  activePage = next;
+  table.dataset.page = next;
+  page.hidden = next === 'table';
+  element<HTMLElement>('page-sheet').hidden = next !== 'character' && next !== 'inventory';
+  element<HTMLElement>('page-actions').hidden = next !== 'abilities';
+  element<HTMLElement>('player-page-title').textContent = next === 'inventory' ? 'Inventário' : next === 'abilities' ? 'Habilidades' : 'Personagem';
+  page.setAttribute('aria-label', element<HTMLElement>('player-page-title').textContent ?? 'Personagem');
+  for (const button of document.querySelectorAll<HTMLButtonElement>('#player-nav [data-page]')) {
+    if (button.dataset.page === next) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
+  if (next === 'character' || next === 'inventory') pageSheet.openFace(next === 'inventory' ? 'inventory' : 'sheet');
+  else pageSheet.setOpen(false);
+  pageActions.show(next === 'abilities');
+  changingPage = false;
+}
+element<HTMLElement>('player-nav').addEventListener('click', (event) => {
+  const button = (event.target as Element | null)?.closest<HTMLButtonElement>('button[data-page]');
+  const next = button?.dataset.page;
+  if (next === 'table' || next === 'character' || next === 'abilities' || next === 'inventory') showPage(next);
+});
+element<HTMLButtonElement>('player-page-close').addEventListener('click', () => showPage('table'));
 // Fork: a Golpe aimed at a token on the 2D map, checked and rolled by the GM's Atlas.
 const strikes = map ? new StrikeView({
   panel: element('strike-panel'),
@@ -545,6 +589,10 @@ if (!target) {
         sheetEntries = entries;
         sheets.receive(entries);
         actions.receive(entries);
+        pageSheet.receive(entries);
+        pageActions.receive(entries);
+        element<HTMLElement>('page-sheet-empty').hidden = entries.length > 0;
+        element<HTMLElement>('page-actions-empty').hidden = entries.some((entry) => entry.card !== undefined && entry.card !== null);
         map.setSheets(entries);
       },
       onPinNote: (answer) => map.receiveNote(answer),

@@ -12,6 +12,8 @@ import { iconElement } from './icons.mts';
 import { renderCard } from './cardView.mts';
 import { askModifier, wantsModifier } from './modifierDialog.mts';
 import { playContent, type PlayTab } from './playView.mts';
+import { actionIcon } from './actionIcons.mts';
+import { costOf } from './actionPanel.mts';
 import type { SheetEdit } from '../packages/atlas-host/src/sheets/playSheet';
 
 export interface SheetViewOptions {
@@ -29,6 +31,7 @@ export interface SheetViewOptions {
   /** Fork: a Usar / Conjurar button of the card (`useView.mts`); without it they stay as they are. */
   /** `bonus`: the modifier chosen with Ctrl (Cmd on a Mac), 0 without it. */
   onUse?(tokenId: string, name: string, bonus?: number): void;
+  onClose?(): void;
   /** Whether this drawer's surface has the keyboard: inside Obsidian other panes' Escape must not close it. */
   active?: () => boolean;
   doc?: Document;
@@ -115,13 +118,23 @@ export class SheetView {
   }
 
   setOpen(open: boolean): void {
+    if (this.open === open) return;
     this.open = open;
     this.options.panel.hidden = !open;
     this.options.toggleButton.setAttribute('aria-expanded', String(open));
     if (open) {
       this.render();
       this.options.closeButton.focus({ preventScroll: true });
-    }
+    } else this.options.onClose?.();
+  }
+
+  /** Open a particular part of the player's sheet from the page navigation. */
+  openFace(face: PlayTab | 'sheet'): void {
+    const changed = this.face !== face;
+    this.face = face;
+    if (this.open) {
+      if (changed) this.render();
+    } else this.setOpen(true);
   }
 
   dispose(): void {
@@ -241,7 +254,7 @@ export class SheetView {
       const faces = this.el('div', 'sheet-faces');
       faces.setAttribute('role', 'tablist');
       for (const [face, label] of [
-        ['combat', 'Combate'], ['sheet', 'Ficha'], ['weapons', 'Armas'], ['equipment', 'Equipamento'],
+        ['combat', 'Combate'], ['sheet', 'Ficha'], ['inventory', 'Inventário'], ['weapons', 'Armas'], ['equipment', 'Equipamento'],
         ['utilities', 'Utilidades'], ['notes', 'Anotações'], ['missions', 'Missões'],
       ] as const) {
         const tab = this.el('button', 'sheet-face', label);
@@ -375,7 +388,14 @@ export function sheetContent(entry: TokenSheet, doc: Document, roll: RollMaker, 
     if (section.title) parts.push(el('h4', 'sheet-section', section.title));
     section.items.forEach((item, itemIndex) => {
       const paragraph = el('p', 'sheet-item');
-      if (item.name) paragraph.append(el('strong', '', `${item.name}. `));
+      if (item.name) {
+        const parsed = costOf(item.name);
+        const cost = parsed.cost || (/reaç/i.test(section.title) ? '⟲' : '');
+        const icon = actionIcon(doc, cost);
+        const title = el('strong', '', `${icon ? parsed.name : item.name}. `);
+        if (icon) title.append(icon, ' ');
+        paragraph.append(title);
+      }
       for (const part of textParts(item.desc, item.rollable)) {
         if ('roll' in part) {
           const ref: SheetRollRef = { kind: 'text', section: sectionIndex, item: itemIndex, index: part.roll, text: part.text };

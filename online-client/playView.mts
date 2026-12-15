@@ -10,7 +10,7 @@
 import { COINS, PLAY_LIMITS, type Coin, type PlayState, type SheetEdit } from '../packages/atlas-host/src/sheets/playSheet';
 
 export type EditSender = (edit: SheetEdit) => boolean;
-export type PlayTab = 'all' | 'combat' | 'weapons' | 'equipment' | 'utilities' | 'notes' | 'missions';
+export type PlayTab = 'all' | 'combat' | 'inventory' | 'weapons' | 'equipment' | 'utilities' | 'notes' | 'missions';
 
 const COIN_NAMES: Record<Coin, string> = { pl: 'pl', po: 'po', pp: 'pp', pc: 'pc' };
 const COIN_TITLES: Record<Coin, string> = { pl: 'Platina', po: 'Ouro', pp: 'Prata', pc: 'Cobre' };
@@ -199,7 +199,7 @@ export function playContent(tokenId: string, play: PlayState, doc: Document, sen
   }
 
   // ── Moedas ──
-  if (tab === 'all' || tab === 'utilities') {
+  if (tab === 'all' || tab === 'inventory' || tab === 'utilities') {
     const shown = COINS.filter((coin) => play.coins[coin] > 0).map((coin) => `${play.coins[coin]} ${COIN_NAMES[coin]}`);
     const { box, body } = section('coins', 'Moedas', shown.length > 0 ? shown.join(' · ') : 'nenhuma', false);
     const row = el('div', 'play-coins');
@@ -221,8 +221,8 @@ export function playContent(tokenId: string, play: PlayState, doc: Document, sen
   }
 
   // ── Inventário ──
-  if (tab === 'all' || tab === 'weapons' || tab === 'equipment' || tab === 'utilities') {
-    const visible = play.items.map((item, index) => ({ item, index })).filter(({ item }) => tab === 'all'
+  if (tab === 'all' || tab === 'inventory' || tab === 'weapons' || tab === 'equipment' || tab === 'utilities') {
+    const visible = play.items.map((item, index) => ({ item, index })).filter(({ item }) => tab === 'all' || tab === 'inventory'
       || (tab === 'utilities' ? !item.category || item.category === 'utility' || item.category === 'consumable' : item.category === (tab === 'weapons' ? 'weapon' : 'equipment')));
     const count = visible.filter(({ item }) => item.qty > 0).length;
     const title = tab === 'weapons' ? 'Armas' : tab === 'equipment' ? 'Equipamento' : tab === 'utilities' ? 'Utilidades' : 'Inventário';

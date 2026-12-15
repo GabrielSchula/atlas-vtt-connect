@@ -14,10 +14,14 @@ import { iconElement } from './icons.mts';
 import { askModifier, wantsModifier } from './modifierDialog.mts';
 import { useBaseName } from '../packages/atlas-host/src/sheets/uses';
 import { advantageSide, mayHaveAdvantage } from './sheetView.mts';
+import { actionIcon } from './actionIcons.mts';
 
 export interface ActionsViewOptions {
   button: HTMLButtonElement;
   menu: HTMLElement;
+  /** A full page stays open while its own navigation and surrounding space are used. */
+  page?: boolean;
+  onClose?(): void;
   onRoll(tokenId: string, roll: SheetRollRef): boolean;
   /** Fork: Combat+'s Usar / Conjurar of an entry (`useView.mts`), by its button's name on the card. */
   /** `bonus`: the modifier chosen with Ctrl (Cmd on a Mac), 0 without it. */
@@ -60,7 +64,7 @@ export class ActionsView {
     const doc = button.ownerDocument;
     doc.addEventListener('pointerdown', (event) => {
       const target = event.target as Node | null;
-      if (!menu.hidden && target && !menu.contains(target) && !button.contains(target)) this.setOpen(false);
+      if (!options.page && !menu.hidden && target && !menu.contains(target) && !button.contains(target)) this.setOpen(false);
     }, { capture: true, signal });
     doc.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && !menu.hidden) {
@@ -84,13 +88,19 @@ export class ActionsView {
     this.listeners.abort();
   }
 
+  show(open: boolean): void {
+    this.setOpen(open);
+  }
+
   private setOpen(open: boolean): void {
     const { button, menu } = this.options;
     if (open && this.entries.length === 0) open = false;
+    if (menu.hidden === !open) return;
     menu.hidden = !open;
     button.setAttribute('aria-expanded', String(open));
     button.classList.toggle('is-active', open);
     if (open) this.render();
+    else this.options.onClose?.();
   }
 
   private render(): void {
@@ -144,7 +154,7 @@ export class ActionsView {
         const name = el('button', 'actions-name');
         name.type = 'button';
         name.append(doc.createTextNode(action.name));
-        if (action.cost) name.append(' ', el('span', 'actions-cost', action.cost));
+        if (action.cost) name.append(' ', actionIcon(doc, action.cost) ?? el('span', 'actions-cost', action.cost));
         const words = action.text ? el('p', 'actions-text', action.text) : null;
         if (words) {
           words.hidden = true;

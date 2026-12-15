@@ -3,7 +3,7 @@
  * Era das Cinzas (PF2e): what a character can do, read from Atlas's card of their sheet, for the Ações menu of the
  * toolbar (`actionsView.mts`). Golpes, ações, reações and magias are all listed, each with its PF2e action cost; the
  * entries' rolls (their Bônus and Dano, a die in their text, the spell attack) become buttons; an entry's words open
- * under it. Habilidades and talentos come only where they roll something. A button stands for one of the card's own
+ * under it. Habilidades and talentos also appear when they have no roll. A button stands for one of the card's own
  * dice links (its index): the GM's Atlas reads the formula again from its own copy of the sheet, so nothing here
  * decides a number. Text only: the card's markup is read, never shown.
  */
@@ -15,8 +15,8 @@ const GROUPS: readonly { prop: string; title: string; all: boolean }[] = [
   { prop: 'reactions', title: 'Reações', all: true },
   { prop: 'spellattack', title: 'Magias', all: false },
   { prop: 'magic', title: 'Magias', all: true },
-  { prop: 'features', title: 'Habilidades', all: false },
-  { prop: 'feats', title: 'Talentos', all: false },
+  { prop: 'features', title: 'Habilidades', all: true },
+  { prop: 'feats', title: 'Talentos', all: true },
 ];
 
 export interface ActionRoll {

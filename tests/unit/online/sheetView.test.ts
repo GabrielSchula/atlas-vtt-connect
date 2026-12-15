@@ -36,7 +36,7 @@ describe('the sheet drawer', () => {
     const tab = (label: string) => [...t.body.querySelectorAll<HTMLButtonElement>('.sheet-face')]
       .find((button) => button.textContent === label)!;
     expect([...t.body.querySelectorAll('.sheet-face')].map((button) => button.textContent)).toEqual([
-      'Combate', 'Ficha', 'Armas', 'Equipamento', 'Utilidades', 'Anotações', 'Missões',
+      'Combate', 'Ficha', 'Inventário', 'Armas', 'Equipamento', 'Utilidades', 'Anotações', 'Missões',
     ]);
     tab('Armas').click();
     expect(t.body.textContent).toContain('Lâmina de aço.');
@@ -45,6 +45,10 @@ describe('the sheet drawer', () => {
     expect(t.body.textContent).toContain('Restaura pontos de vida.');
     [...t.body.querySelectorAll<HTMLButtonElement>('.play-consume')][0]!.click();
     expect(t.onEdit).toHaveBeenLastCalledWith('a', { op: 'item-qty', index: 1, name: 'Poção de cura', qty: 1 });
+    t.view.openFace('inventory');
+    expect(t.body.textContent).toContain('Espada longa');
+    expect(t.body.textContent).toContain('Poção de cura');
+    expect(t.body.textContent).toContain('Moedas');
     tab('Missões').click();
     expect(t.body.textContent).toContain('Retirar os moradores.');
   });
@@ -71,7 +75,7 @@ describe('the sheet drawer', () => {
     t.view.receive([{
       ...entry('a', 'Anna'),
       card: {
-        html: '<div class="atlas-statblock"><h1>Anna</h1><span class="atlas-dice-link" data-connect-roll="0" role="button" tabindex="0">Claws</span></div>',
+        html: '<div class="atlas-statblock"><h1>Anna</h1><div data-prop="actions"><span class="atlas-sb-trait-name">Investida Súbita · 2 ações</span></div><div data-prop="reactions"><span class="atlas-sb-trait-name">Golpe Reativo</span></div><span class="atlas-dice-link" data-connect-roll="0" role="button" tabindex="0">Claws</span></div>',
         css: '', variables: {}, rolls: [{ formula: '+4', text: 'Claws', label: 'Attack' }],
       },
     }]);
@@ -83,6 +87,9 @@ describe('the sheet drawer', () => {
     expect(t.body.querySelectorAll('.sheet-roll')).toHaveLength(0);
     expect(t.body.textContent).not.toContain('HP7 / 12');
     const link = host.shadowRoot!.querySelector<HTMLElement>('.atlas-dice-link')!;
+    const icons = [...host.shadowRoot!.querySelectorAll<HTMLElement>('.pf2e-action-icon')];
+    expect(icons.map((icon) => icon.getAttribute('aria-label'))).toEqual(['2 ações', 'Reação']);
+    expect(host.shadowRoot!.querySelector('.atlas-sb-trait-name')?.textContent).toBe('Investida Súbita');
     expect(link.getAttribute('aria-label')).toBe('Roll Attack: +4');
     link.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
     expect(t.onRoll).toHaveBeenLastCalledWith('a', { kind: 'card', index: 0, text: 'Claws', side: 'advantage' });
