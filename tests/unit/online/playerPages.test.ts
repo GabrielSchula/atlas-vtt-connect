@@ -3,6 +3,8 @@ import { applySheetEdit, isPlayState, isSheetEdit, readPlayState } from '../../.
 import { actionGroups } from '../../../online-client/actionPanel.mts';
 import { hideCardBlocks } from '../../../online-client/cardView.mts';
 import { inventoryMain, inventorySide } from '../../../online-client/inventoryPage.mts';
+import { ActionsView } from '../../../online-client/actionsView.mts';
+import { PF2E_ACTIONS, catalogText } from '../../../online-client/pf2eActions.mts';
 
 describe('equipped slots (Espaços)', () => {
   it('reads only slots naming an item the character has', () => {
@@ -166,5 +168,61 @@ describe('an ability laid out as in the books', () => {
     expect(block.querySelector('.bk-rule')).not.toBeNull();
     expect(block.querySelector('.bk-degree strong')?.textContent).toBe('Sucesso');
     expect(block.querySelector('.bk-kind')?.textContent).toBe('Ação');
+  });
+});
+
+describe('every PF2e action on the Habilidades page', () => {
+  const page = (rolls: { formula: string; text: string; label: string }[]): { menu: HTMLElement; sent: unknown[] } => {
+    const button = document.createElement('button');
+    const menu = document.createElement('div');
+    document.body.append(button, menu);
+    const sent: unknown[] = [];
+    const view = new ActionsView({ button, menu, page: true, onRoll: (_id, roll) => { sent.push(roll); return true; } });
+    view.receive([{ tokenId: 't1', name: 'Jorge', resources: [], sheet: null, card: { html: '<div></div>', rolls } } as never]);
+    view.show(true);
+    return { menu, sent };
+  };
+  const row = (menu: HTMLElement, name: string): HTMLElement | undefined => Array.from(menu.querySelectorAll<HTMLElement>('.ab-row'))
+    .find((candidate) => candidate.querySelector('.ab-name')?.textContent === name);
+
+  it('lists the catalog with unique ids, each laid out as in the books', () => {
+    expect(new Set(PF2E_ACTIONS.map((action) => action.id)).size).toBe(PF2E_ACTIONS.length);
+    expect(catalogText(PF2E_ACTIONS.find((action) => action.id === 'trip')!)).toMatch(/^Requisitos: .* Sucesso Crítico: /);
+    const { menu } = page([]);
+    const trip = row(menu, 'Derrubar');
+    expect(trip).toBeDefined();
+    trip!.querySelector<HTMLButtonElement>('.ab-head')!.click();
+    expect(trip!.querySelector('.bk-traits')?.textContent).toContain('ataque');
+    expect(trip!.querySelector('.ab-detail')?.textContent).toContain('Sucesso Crítico');
+  });
+
+  it('rolls the character\'s skill from a skill action', () => {
+    const { menu, sent } = page([{ formula: '1d20+7', text: '+7', label: 'Atletismo' }]);
+    const roll = row(menu, 'Empurrar')!.querySelector<HTMLButtonElement>('.actions-roll');
+    expect(roll?.textContent).toContain('Atletismo');
+    roll!.click();
+    expect(sent).toHaveLength(1);
+  });
+
+  it('filters by kind, by cost and by name or words', () => {
+    const { menu } = page([]);
+    const visible = (name: string): boolean => !row(menu, name)!.hidden;
+    const chip = (label: string): HTMLButtonElement => menu.querySelector<HTMLButtonElement>(`.ab-chip[aria-label="${label}"]`)!;
+    chip('Básicas').click();
+    expect(visible('Andar')).toBe(false);
+    expect(visible('Derrubar')).toBe(true);
+    chip('Básicas').click();
+    chip('Reação').click();
+    expect(visible('Auxiliar')).toBe(false);
+    chip('Reação').click();
+    const search = menu.querySelector<HTMLInputElement>('.pp-search')!;
+    search.value = 'desprevenido';
+    search.dispatchEvent(new Event('input'));
+    expect(visible('Fintar')).toBe(false);
+    const mode = menu.querySelector<HTMLSelectElement>('.ab-mode')!;
+    mode.value = 'text';
+    mode.dispatchEvent(new Event('change'));
+    expect(visible('Fintar')).toBe(true);
+    expect(visible('Andar')).toBe(false);
   });
 });

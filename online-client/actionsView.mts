@@ -16,6 +16,8 @@ import { useBaseName } from '../packages/atlas-host/src/sheets/uses';
 import { advantageSide, mayHaveAdvantage } from './sheetView.mts';
 import { actionIcon } from './actionIcons.mts';
 import { bookBlock } from './bookBlock.mts';
+import { PF2E_ACTIONS, catalogKind, catalogText, type CatalogKind } from './pf2eActions.mts';
+import { profileRoll } from './profileView.mts';
 
 export interface ActionsViewOptions {
   button: HTMLButtonElement;
@@ -51,6 +53,9 @@ export class ActionsView {
   private picked: string | null = null;
   /** Fork (page): what the search box holds, and the entries opened, kept across new sheets. */
   private query = '';
+  private searchText = false;
+  private readonly hiddenKinds = new Set<string>();
+  private readonly hiddenCosts = new Set<string>();
   private readonly opened = new Set<string>();
   private readonly listeners = new AbortController();
 
@@ -200,9 +205,10 @@ export class ActionsView {
   }
 
   /**
-   * Fork (the player's Habilidades page, as Atlas Online's): a search box, then each group under its heading; an entry
-   * is a line with its cost, and under its name what its extras say (bonus · damage · traits); a click opens its card
-   * (each extra labelled, its words), its buttons always at hand.
+   * Fork (the player's Habilidades page, as Atlas Online's and Pathbuilder's): a search (by name or also the words), a
+   * filter by kind (the sheet's own, skill, basic, exploration, downtime) and by cost; then the sheet's groups and every
+   * action a PF2e character can take (`pf2eActions.mts`). A line holds the name, the cost and the buttons; a click
+   * opens it as the books lay it out (`bookBlock.mts`). A skill action rolls the character's skill.
    */
   private renderPage(entry: TokenSheet, card: NonNullable<TokenSheet['card']>, groups: ReturnType<typeof actionGroups>,
     uses: Map<string, { name: string; ability: boolean }>): HTMLElement[] {
@@ -214,66 +220,156 @@ export class ActionsView {
       return element;
     };
     const plain = (text: string): string => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const bar = el('div', 'ab-bar');
     const search = el('input', 'pp-search');
     search.type = 'search';
     search.placeholder = 'Buscar…';
     search.setAttribute('aria-label', 'Buscar habilidades');
     search.value = this.query;
+    const mode = el('select', 'ab-mode');
+    mode.setAttribute('aria-label', 'Buscar em');
+    for (const [value, label] of [['names', 'Nomes'], ['text', 'Nomes e texto']] as const) {
+      const option = el('option', '', label);
+      option.value = value;
+      mode.append(option);
+    }
+    mode.value = this.searchText ? 'text' : 'names';
+    const kinds = el('div', 'ab-filters');
+    const costs = el('div', 'ab-filters');
+    bar.append(search, mode, kinds, costs);
     const list = el('div', 'ab-groups');
     const empty = el('p', 'player-page-empty', 'Nada encontrado.');
-    const rows: { row: HTMLElement; words: string; box: HTMLElement }[] = [];
+    const rows: { row: HTMLElement; kind: string; cost: string; name: string; words: string }[] = [];
     const titles: Record<string, string> = { Golpes: 'Ataques' };
-    for (const group of groups) {
+    const costKey = (cost: string): string => (cost === '◇' || cost === '⟲' || /^◆{1,3}$/.test(cost) ? cost : '');
+
+    const addRow = (box: HTMLElement, key: string, action: ActionEntry, groupTitle: string, buttons: HTMLElement, kind: string): void => {
+      const row = el('div', 'ab-row');
+      const head = el('button', 'ab-head');
+      head.type = 'button';
+      const title = el('span', 'ab-title');
+      title.append(el('span', 'ab-name', action.name));
+      const icon = action.cost ? actionIcon(doc, action.cost) ?? el('span', 'actions-cost', action.cost) : null;
+      if (icon) title.append(icon);
+      head.append(title);
+      const detail = el('div', 'ab-detail');
+      const open = this.opened.has(key);
+      detail.hidden = !open;
+      row.classList.toggle('is-open', open);
+      head.setAttribute('aria-expanded', String(open));
+      head.addEventListener('click', () => {
+        const now = detail.hidden;
+        if (now && !detail.hasChildNodes()) detail.append(bookBlock(doc, action, groupTitle));
+        detail.hidden = !now;
+        row.classList.toggle('is-open', now);
+        head.setAttribute('aria-expanded', String(now));
+        if (now) this.opened.add(key);
+        else this.opened.delete(key);
+      });
+      if (open) detail.append(bookBlock(doc, action, groupTitle));
+      buttons.classList.add('ab-buttons');
+      const line = el('div', 'ab-line');
+      line.append(head, buttons);
+      row.append(line, detail);
+      box.append(row);
+      rows.push({ row, kind, cost: costKey(action.cost), name: plain(action.name),
+        words: plain(`${action.name} ${action.extras.map((extra) => extra.text).join(' ')} ${action.text}`) });
+    };
+    const section = (title: string): HTMLElement => {
       const box = el('section', 'ab-group');
       const heading = el('h3', 'pp-label');
-      heading.append(el('span', '', titles[group.title] ?? group.title));
+      heading.append(el('span', '', title));
       box.append(heading);
-      for (const action of group.entries) {
-        const key = `${group.title}|${action.name}`;
-        const row = el('div', 'ab-row');
-        const head = el('button', 'ab-head');
-        head.type = 'button';
-        const title = el('span', 'ab-title');
-        title.append(el('span', 'ab-name', action.name));
-        const icon = action.cost ? actionIcon(doc, action.cost) ?? el('span', 'actions-cost', action.cost) : null;
-        if (icon) title.append(icon);
-        head.append(title);
-        const sub = action.extras.map((extra) => extra.text).filter(Boolean).join(' ');
-        const detail = el('div', 'ab-detail');
-        const open = this.opened.has(key);
-        detail.hidden = !open;
-        row.classList.toggle('is-open', open);
-        head.setAttribute('aria-expanded', String(open));
-        detail.append(bookBlock(doc, action, group.title));
-        head.addEventListener('click', () => {
-          const now = detail.hidden;
-          detail.hidden = !now;
-          row.classList.toggle('is-open', now);
-          head.setAttribute('aria-expanded', String(now));
-          if (now) this.opened.add(key);
-          else this.opened.delete(key);
-        });
-        const buttons = this.actionButtons(entry, card, group.title, action, uses);
-        buttons.classList.add('ab-buttons');
-        const line = el('div', 'ab-line');
-        line.append(head, buttons);
-        row.append(line, detail);
-        box.append(row);
-        rows.push({ row, box, words: plain(`${action.name} ${sub} ${action.text}`) });
-      }
       list.append(box);
+      return box;
+    };
+
+    for (const group of groups) {
+      const box = section(titles[group.title] ?? group.title);
+      for (const action of group.entries) {
+        addRow(box, `${group.title}|${action.name}`, action, group.title, this.actionButtons(entry, card, group.title, action, uses), 'class');
+      }
     }
+
+    // Every PF2e character's actions; a skill action's buttons roll the character's skill (a Saber: each Lore).
+    const profile = entry.play?.profile;
+    const skillsOf = (names: readonly string[]): { label: string; bonus: number | undefined }[] => names.flatMap((name) => {
+      if (name !== 'Saber') return [{ label: name, bonus: profile?.skills.find((skill) => plain(skill.label) === plain(name))?.bonus }];
+      return (profile?.skills ?? []).filter((skill) => /^saber\b/.test(plain(skill.label))).map((skill) => ({ label: skill.label, bonus: skill.bonus }));
+    });
+    const signed = (value: number): string => (value >= 0 ? `+${value}` : `−${Math.abs(value)}`);
+    const boxes = new Map<CatalogKind, HTMLElement>();
+    const sectionTitles: Record<CatalogKind, string> = { basic: 'Ações básicas', skill: 'Ações de perícia', exploration: 'Exploração', downtime: 'Recesso' };
+    for (const kind of ['basic', 'skill', 'exploration', 'downtime'] as const) boxes.set(kind, section(sectionTitles[kind]));
+    const kindTitle = (cost: string): string => (cost === '⟲' ? 'Reações' : cost === '◇' ? 'Ação livre' : cost === '' ? 'Atividade' : 'Ações');
+    const sorted = [...PF2E_ACTIONS].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+    for (const action of sorted) {
+      const kind = catalogKind(action);
+      const skills = skillsOf(action.skills ?? []);
+      const trained = action.trained && skills.length > 0 ? `Só para quem é treinado em ${skills.map((skill) => skill.label).join(' ou ')}. ` : '';
+      const asEntry: ActionEntry = {
+        name: action.name, cost: action.cost, rolls: [], prop: 'catalog',
+        extras: action.traits.length > 0 ? [{ label: 'Traços', text: action.traits.join(', ') }] : [],
+        text: trained + catalogText(action),
+      };
+      const buttons = el('div', 'actions-rolls');
+      for (const skill of skills) {
+        const ref = profileRoll(entry, skill.label, 'skill');
+        if (!ref) continue;
+        const button = el('button', 'actions-roll', skill.bonus === undefined ? skill.label : `${skill.label} ${signed(skill.bonus)}`);
+        button.type = 'button';
+        button.setAttribute('aria-label', `${action.name}: rolar ${skill.label}`);
+        button.addEventListener('click', (event) => {
+          if (wantsModifier(event)) {
+            askModifier(doc, `${action.name} (${skill.label})`, true, null, ({ bonus, side }) => {
+              this.options.onRoll(entry.tokenId, { ...ref, ...(side ? { side } : {}), ...(bonus ? { bonus } : {}) });
+            });
+            return;
+          }
+          this.options.onRoll(entry.tokenId, ref);
+        });
+        buttons.append(button);
+      }
+      const box = boxes.get(kind);
+      if (box) addRow(box, `catalog|${action.id}`, asEntry, kindTitle(action.cost), buttons, kind);
+    }
+
+    // The filters, kept while the page lives.
+    const KIND_LABELS: Array<[string, string]> = [['class', 'Classe'], ['skill', 'Perícias'], ['basic', 'Básicas'], ['exploration', 'Exploração'], ['downtime', 'Recesso']];
+    const COST_LABELS: Array<[string, string]> = [['◇', 'Ação livre'], ['⟲', 'Reação'], ['◆', '1 ação'], ['◆◆', '2 ações'], ['◆◆◆', '3 ações'], ['', 'Atividade']];
     const filter = (): void => {
       this.query = search.value;
+      this.searchText = mode.value === 'text';
       const words = plain(search.value).split(/\s+/).filter(Boolean);
-      for (const { row, words: text } of rows) row.hidden = !words.every((word) => text.includes(word));
+      for (const item of rows) {
+        const text = this.searchText ? item.words : item.name;
+        item.row.hidden = this.hiddenKinds.has(item.kind) || this.hiddenCosts.has(item.cost) || !words.every((word) => text.includes(word));
+      }
       for (const box of list.children) (box as HTMLElement).hidden = !Array.from(box.querySelectorAll('.ab-row')).some((row) => !(row as HTMLElement).hidden);
-      empty.hidden = rows.length > 0 && rows.some(({ row }) => !row.hidden);
+      empty.hidden = rows.some(({ row }) => !row.hidden);
     };
+    const chip = (box: HTMLElement, set: Set<string>, value: string, label: string, icon: HTMLElement | null): void => {
+      const button = el('button', 'ab-chip');
+      button.type = 'button';
+      button.setAttribute('aria-pressed', String(!set.has(value)));
+      button.setAttribute('aria-label', label);
+      const tick = el('span', 'ab-chip-box');
+      tick.setAttribute('aria-hidden', 'true');
+      button.append(tick, icon ?? el('span', 'ab-chip-text', label));
+      button.addEventListener('click', () => {
+        if (set.has(value)) set.delete(value);
+        else set.add(value);
+        button.setAttribute('aria-pressed', String(!set.has(value)));
+        filter();
+      });
+      box.append(button);
+    };
+    for (const [value, label] of KIND_LABELS) chip(kinds, this.hiddenKinds, value, label, null);
+    for (const [value, label] of COST_LABELS) chip(costs, this.hiddenCosts, value, label, value ? actionIcon(doc, value) : null);
     search.addEventListener('input', filter);
+    mode.addEventListener('change', filter);
     filter();
-    if (groups.length === 0) empty.textContent = 'Nenhuma habilidade na ficha.';
-    return [search, list, empty];
+    return [bar, list, empty];
   }
 
   private render(): void {

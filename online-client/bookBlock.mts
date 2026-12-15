@@ -8,7 +8,7 @@ import { actionIcon } from './actionIcons.mts';
 import type { ActionEntry } from './actionPanel.mts';
 
 const KINDS: Record<string, string> = {
-  Golpes: 'Golpe', Ataques: 'Golpe', Ações: 'Ação', Reações: 'Reação', Magias: 'Magia', Talentos: 'Talento',
+  Golpes: 'Golpe', Ataques: 'Golpe', Ações: 'Ação', Reações: 'Reação', Magias: 'Magia', Talentos: 'Talento', 'Ação livre': 'Ação livre', Atividade: 'Atividade',
   Habilidades: 'Habilidade', 'Habilidades de classe e ancestralidade': 'Habilidade',
 };
 /** The words the books set in bold at the head of a line, as the sheets write them ("Acionamento: …"). */

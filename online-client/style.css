@@ -1300,3 +1300,16 @@ button:disabled { opacity: 0.5; cursor: default; }
 .save-panel { display: grid; gap: 8px; border-color: var(--accent); }
 .save-ask { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
 .save-ask .strike-line { margin: 0; }
+
+/* Fork: the Habilidades page's filters (as Pathbuilder's): search by name or text, kind and cost chips. */
+.ab-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 14px; }
+.ab-bar .pp-search { flex: 1 1 260px; margin: 0; }
+.ab-mode { min-height: 32px; padding: 4px 8px; border: 1px solid var(--pp-line); border-radius: 3px; background: rgba(236, 223, 194, 0.05); color: var(--pp-text); font: 13px var(--pp-serif); }
+.ab-mode option { background: #1c1813; color: var(--pp-text); }
+.ab-filters { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 6px; }
+.ab-chip { display: inline-flex; align-items: center; gap: 7px; min-height: 30px; padding: 3px 10px; border: 1px solid var(--pp-line); border-radius: 3px; background: transparent; color: var(--pp-muted, #a89a80); font: 600 12.5px var(--pp-serif); cursor: pointer; }
+.ab-chip-box { width: 12px; height: 12px; border: 1px solid currentColor; border-radius: 2px; }
+.ab-chip[aria-pressed="true"] { color: var(--pp-text); border-color: var(--pp-gold); }
+.ab-chip[aria-pressed="true"] .ab-chip-box { background: var(--pp-gold); border-color: var(--pp-gold); }
+.ab-chip svg { height: 14px; width: auto; }
+.ab-chip:focus-visible, .ab-mode:focus-visible { outline: 2px solid var(--pp-gold); outline-offset: 1px; }
