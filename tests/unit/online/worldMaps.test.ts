@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { TFile } from 'obsidian';
 import type { App } from 'obsidian';
-import { readWorldTree } from '../../../src/app/online/atlas/worldMapReader';
-import { WorldMapHost, worldMapsOf, type WorldTreeMap } from '../../../src/app/online/tools/WorldMapHost';
+import { readWorld } from '../../../src/app/online/atlas/worldMapReader';
+import { WorldMapHost, worldMapsOf, type WorldTree } from '../../../src/app/online/tools/WorldMapHost';
 import { isWorldMaps } from '../../../src/app/online/tools/worldMaps';
 import { decodeControl, encodeControl, type ControlMessage } from '../../../src/app/online/protocol';
 import type { SessionHandler, SessionPlayer } from '../../../src/app/online/GmSession';
@@ -18,17 +18,26 @@ function vault(files: Record<string, unknown>): App {
   return {
     vault: {
       getFiles: () => [...made.values()],
+      getMarkdownFiles: () => [...made.values()].filter((file) => file.extension === 'md'),
       getAbstractFileByPath: (path: string) => made.get(path) ?? null,
       cachedRead: async (file: TFile) => JSON.stringify(files[file.path]),
     },
-    metadataCache: { getFirstLinkpathDest: () => null },
+    metadataCache: {
+      getFirstLinkpathDest: () => null,
+      // A note's frontmatter is the object the test gives for it.
+      getFileCache: (file: TFile) => (typeof files[file.path] === 'object' ? { frontmatter: files[file.path] } : null),
+    },
   } as unknown as App;
 }
 
 const map = (background: string, pins: Record<string, unknown>): unknown => ({ state: { background, objects: { pins } } });
 
 const FILES: Record<string, unknown> = {
-  'atlas-vtt/campaigns/Era das Cinzas/campaign.json': { worldMap: 'scene-1', lastPlayed: 5 },
+  'atlas-vtt/campaigns/Era das Cinzas/campaign.json': { id: 'camp-1', name: 'Era das Cinzas', worldMap: 'scene-1', lastPlayed: 5 },
+  'atlas-vtt/campaigns/Era das Cinzas/quests/Salvar a Cidadela.md': { 'atlas-type': 'quest', campaign: 'camp-1', kind: 'main', status: 'active', experience: '80', rewards: ['50 po', 'Gratidão da cidade'] },
+  'atlas-vtt/campaigns/Era das Cinzas/quests/Gato perdido.md': { 'atlas-type': 'quest', campaign: '[[Era das Cinzas]]', status: 'done' },
+  'atlas-vtt/campaigns/Era das Cinzas/quests/Segredo do mestre.md': { 'atlas-type': 'quest', campaign: 'camp-1', status: 'hidden' },
+  'atlas-vtt/campaigns/Outra/quests/De outra campanha.md': { 'atlas-type': 'quest', campaign: 'outra' },
   'atlas-vtt/collections/Era das Cinzas/scenes/scene-1.json': { mapPath: ROOT, atlasRecord: { id: 'scene-1', name: 'Golarion — Mapa-múndi' } },
   'atlas-vtt/collections/Era das Cinzas/scenes/scene-2.json': { mapPath: SEA, atlasRecord: { id: 'scene-2', name: 'Mar Interior' } },
   [ROOT]: map('atlas-vtt/assets/mundo.png', {
@@ -37,7 +46,10 @@ const FILES: Record<string, unknown> = {
     c: { x: 20, y: 20, notePath: 'atlas-vtt/notas/Lenda.md', readable: true, name: 'A lenda' },
     d: { x: 30, y: 30, notePath: BATTLE, gmOnly: true },
   }),
-  [SEA]: map('atlas-vtt/assets/mar.png', { a: { x: 848, y: 813, notePath: CITY, icon: 'location' }, b: { x: 1, y: 1, notePath: ROOT } }),
+  [SEA]: map('atlas-vtt/assets/mar.png', {
+    a: { x: 848, y: 813, notePath: CITY, icon: 'location' }, b: { x: 1, y: 1, notePath: ROOT },
+    c: { x: 500, y: 600, notePath: 'atlas-vtt/campaigns/Era das Cinzas/quests/Salvar a Cidadela.md', icon: 'quest' },
+  }),
   [CITY]: map('atlas-vtt/assets/cidade.png', {}),
   [BATTLE]: map('atlas-vtt/assets/masmorra.png', {}),
   'atlas-vtt/notas/Segredo.md': '',
@@ -46,7 +58,7 @@ const FILES: Record<string, unknown> = {
 
 describe('the world map, as Atlas Online builds it', () => {
   it('follows the map pins from the campaign\'s world map, and keeps only the readable notes and none for the GM only', async () => {
-    const tree = await readWorldTree(vault(FILES));
+    const tree = (await readWorld(vault(FILES)))?.maps;
     expect(tree?.map((each) => each.title)).toEqual(['Golarion — Mapa-múndi', 'Mar Interior', 'Cidade']);
     expect(tree?.[0]?.pins).toEqual([
       { x: 622, y: 286, title: 'Mar Interior', to: SEA, icon: 'location' },
@@ -56,11 +68,24 @@ describe('the world map, as Atlas Online builds it', () => {
   });
 
   it('is none without a world map', async () => {
-    expect(await readWorldTree(vault({ 'atlas-vtt/campaigns/X/campaign.json': { lastPlayed: 1 } }))).toBeNull();
+    expect(await readWorld(vault({ 'atlas-vtt/campaigns/X/campaign.json': { lastPlayed: 1 } }))).toBeNull();
+  });
+
+  it('reads the campaign\'s quests: not the hidden ones nor another campaign\'s, with the place a pin gives', async () => {
+    const quests = (await readWorld(vault(FILES)))?.quests;
+    expect(quests?.map((quest) => [quest.title, quest.kind, quest.status])).toEqual([['Salvar a Cidadela', 'main', 'active'], ['Gato perdido', 'side', 'done']]);
+    expect(quests?.[0]).toMatchObject({ xp: 80, rewards: ['50 po', 'Gratidão da cidade'], place: { map: SEA, x: 500, y: 600 } });
+    // The quest's pin is no note pin of the map.
+    expect((await readWorld(vault(FILES)))?.maps[1]?.pins).toHaveLength(2);
+    const { maps, notes } = worldMapsOf((await readWorld(vault(FILES)))!, () => null);
+    expect(maps.quests?.[0]).toMatchObject({ id: 'q0', place: { map: 'm1', x: 500, y: 600 } });
+    expect(notes.get('q0/q0')?.notePath).toBe('atlas-vtt/campaigns/Era das Cinzas/quests/Salvar a Cidadela.md');
+    expect(JSON.stringify(maps)).not.toContain('atlas-vtt');
+    expect(isWorldMaps(maps)).toBe(true);
   });
 
   it('sends maps and pins by alias, never a path, and checks on the wire', async () => {
-    const tree = (await readWorldTree(vault(FILES)))!;
+    const tree = (await readWorld(vault(FILES)))!;
     const { maps, notes } = worldMapsOf(tree, (path) => (path === 'atlas-vtt/assets/mundo.png' ? 'A'.repeat(43) : null));
     expect(JSON.stringify(maps)).not.toContain('atlas-vtt');
     expect(maps.maps[0]).toMatchObject({ id: 'm0', asset: 'A'.repeat(43), pins: [{ id: 'p0', kind: 'map', to: 'm1' }, { id: 'p1', kind: 'note', title: 'A lenda' }] });
@@ -81,7 +106,7 @@ describe('the world map host', () => {
     const notes: string[] = [];
     const host = new WorldMapHost({
       session: { use: (h) => { handler = h; return () => undefined; }, send: (_id, message) => sent.push(message), getPlayers: () => [player] },
-      read: async () => readWorldTree(vault(FILES)) as Promise<WorldTreeMap[] | null>,
+      read: async () => readWorld(vault(FILES)) as Promise<WorldTree | null>,
       idFor: (path) => (path ? 'B'.repeat(43) : null),
       onIdsChange: () => () => undefined,
       readNote: async (notePath) => { notes.push(notePath); return { title: 'A lenda', body: 'Texto.' }; },
@@ -117,7 +142,7 @@ describe('the Mapa page', () => {
     const asked: string[] = [];
     const page = new WorldMapPage({ root, imageUrl: () => null, request: () => true, openNote: (mapId, pinId) => { asked.push(`${mapId}/${pinId}`); return true; } });
     page.show(true);
-    const tree = (await readWorldTree(vault(FILES)))!;
+    const tree = (await readWorld(vault(FILES)))!;
     page.receive(worldMapsOf(tree, () => null).maps);
     expect(root.querySelector('.wm-crumb.is-current')?.textContent).toBe('Golarion — Mapa-múndi');
     expect([...root.querySelectorAll('.wm-item-title')].map((item) => item.textContent)).toEqual(['Mar Interior', 'A lenda']);
@@ -129,5 +154,19 @@ describe('the Mapa page', () => {
     expect([...root.querySelectorAll('.wm-crumb')].map((crumb) => crumb.textContent)).toEqual(['Golarion — Mapa-múndi', 'Mar Interior']);
     root.querySelector<HTMLButtonElement>('.wm-back')!.click();
     expect(root.querySelector('.wm-crumb.is-current')?.textContent).toBe('Golarion — Mapa-múndi');
+    // The quest diary: the active quest first; opening it asks for its note, and "Ver no mapa" opens its map.
+    root.querySelectorAll<HTMLButtonElement>('.wm-tab')[1]!.click();
+    expect([...root.querySelectorAll('.wm-quest-title')].map((title) => title.textContent)).toEqual(['Salvar a Cidadela', 'Gato perdido']);
+    root.querySelector<HTMLButtonElement>('.wm-quest')!.click();
+    expect(asked).toContain('q0/q0');
+    page.receiveNote({ mapId: 'q0', pinId: 'q0', note: { title: 'Salvar a Cidadela', body: 'Os goblins atacam.' } });
+    expect(root.querySelector('.wm-rewards')?.textContent).toContain('50 po');
+    root.querySelector<HTMLButtonElement>('.wm-show')!.click();
+    expect(root.querySelector('.wm-crumb.is-current')?.textContent).toBe('Mar Interior');
+    expect(root.querySelector('.wm-pin.is-quest')).not.toBeNull();
+    expect(root.querySelector('.wm-note-body')?.textContent).toContain('goblins');
+    // Hiding the main quests hides its mark.
+    root.querySelector<HTMLButtonElement>('.wm-chip.is-main')!.click();
+    expect(root.querySelector<HTMLElement>('.wm-pin.is-quest')!.hidden).toBe(true);
   });
 });

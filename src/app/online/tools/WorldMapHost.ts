@@ -3,7 +3,8 @@
  * and the maps its pins lead to, as Atlas Online does: a pin that leads to another map (not for the GM only) takes the
  * player there, a note pin shows only where the GM made it readable, and its note is read when it is opened
  * (`world-note-request` → `world-note`, the same reading as a scene's readable pins). The maps' images go by asset id,
- * which every player who asked may fetch (`assetsFor`). Paths stay on the GM's side: maps and pins go by alias.
+ * which every player who asked may fetch (`assetsFor`). The campaign's quests go with them (the quest diary), each
+ * note read when it is opened. Paths stay on the GM's side: maps, pins and quests go by alias.
  */
 import type { SessionHandler, SessionPlayer } from '../GmSession';
 import type { ControlMessage } from '../protocol';
@@ -11,7 +12,7 @@ import { RateLimit } from '../rateLimit';
 import type { SceneSession } from '../scene/sceneContracts';
 import { admitted } from '../scene/slotAudience';
 import type { PinNote } from './pinNotes';
-import { WORLD_MAP_LIMITS, type WorldMapView, type WorldMaps, type WorldPin } from './worldMaps';
+import { WORLD_MAP_LIMITS, type WorldMapView, type WorldMaps, type WorldPin, type WorldQuest } from './worldMaps';
 
 /** A pin of a map, as the vault holds it (GM side only). */
 export interface WorldTreePin {
@@ -34,10 +35,28 @@ export interface WorldTreeMap {
   pins: WorldTreePin[];
 }
 
+/** A quest of the campaign, as the vault holds it (GM side only): never a hidden one. */
+export interface WorldTreeQuest {
+  path: string;
+  title: string;
+  kind: WorldQuest['kind'];
+  status: WorldQuest['status'];
+  xp?: number;
+  rewards: string[];
+  /** Where a pin of the tree links its note: that map's file and the place. */
+  place?: { map: string; x: number; y: number };
+}
+
+/** The world map and the maps its pins lead to (the world map first), and the campaign's quests. */
+export interface WorldTree {
+  maps: WorldTreeMap[];
+  quests: WorldTreeQuest[];
+}
+
 export interface WorldMapHostOptions {
   session: SceneSession;
-  /** The campaign's world map and the maps its pins lead to; null when there is none. */
-  read(): Promise<WorldTreeMap[] | null>;
+  /** The campaign's world maps and quests; null when it has neither. */
+  read(): Promise<WorldTree | null>;
   /** The image's fingerprint, null until it is hashed (asking starts it). */
   idFor(path: string | null): string | null;
   /** Tells when fingerprints may have changed. */
@@ -56,8 +75,12 @@ interface Sent {
 
 const clip = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
 
-/** The tree as players get it: maps and pins by alias, images by fingerprint, map pins only to maps of the tree. */
-export function worldMapsOf(tree: readonly WorldTreeMap[], idFor: (path: string | null) => string | null): { maps: WorldMaps; notes: Sent['notes'] } {
+/**
+ * The tree as players get it: maps and pins by alias, images by fingerprint, map pins only to maps of the tree; the
+ * quests by alias (`q0`…), unfinished first, with their place where it is on a map sent. A quest's note is `q3/q3`.
+ */
+export function worldMapsOf(world: WorldTree, idFor: (path: string | null) => string | null): { maps: WorldMaps; notes: Sent['notes'] } {
+  const tree = world.maps;
   const kept = tree.slice(0, WORLD_MAP_LIMITS.maps);
   const alias = new Map(kept.map((map, index) => [map.path, `m${index}`]));
   const notes: Sent['notes'] = new Map();
@@ -84,7 +107,20 @@ export function worldMapsOf(tree: readonly WorldTreeMap[], idFor: (path: string 
     }
     return { id, title: clip(map.title.trim() || 'Mapa', WORLD_MAP_LIMITS.title), asset: idFor(map.background), pins };
   });
-  return { maps: { maps }, notes };
+  const finished = (quest: WorldTreeQuest): boolean => quest.status === 'done' || quest.status === 'failed';
+  const order = [...world.quests.filter((quest) => !finished(quest)), ...world.quests.filter(finished)].slice(0, WORLD_MAP_LIMITS.quests);
+  const quests = order.map((quest, index): WorldQuest => {
+    const id = `q${index}`;
+    notes.set(`${id}/${id}`, { notePath: quest.path, mapPath: '' });
+    const map = quest.place ? alias.get(quest.place.map) : undefined;
+    const rewards = quest.rewards.map((reward) => clip(reward.replace(/\s+/g, ' ').trim(), WORLD_MAP_LIMITS.reward)).filter(Boolean).slice(0, WORLD_MAP_LIMITS.rewards);
+    return {
+      id, kind: quest.kind, status: quest.status, title: clip(quest.title.trim() || 'Missão', WORLD_MAP_LIMITS.title), rewards,
+      ...(quest.xp !== undefined && Number.isSafeInteger(quest.xp) && quest.xp >= 0 ? { xp: quest.xp } : {}),
+      ...(map && quest.place && Number.isFinite(quest.place.x) && Number.isFinite(quest.place.y) ? { place: { map, x: quest.place.x, y: quest.place.y } } : {}),
+    };
+  });
+  return { maps: { maps, quests }, notes };
 }
 
 export class WorldMapHost implements SessionHandler {
@@ -175,7 +211,7 @@ export class WorldMapHost implements SessionHandler {
     this.building = new Promise((resolve) => { done = resolve; });
     try {
       const tree = await this.options.read().catch(() => null);
-      const { maps, notes } = worldMapsOf(tree ?? [], (path) => this.options.idFor(path));
+      const { maps, notes } = worldMapsOf(tree ?? { maps: [], quests: [] }, (path) => this.options.idFor(path));
       const ids = maps.maps.flatMap((map) => (map.asset ? [map.asset] : []));
       const json = JSON.stringify(maps);
       const live = new Set(admitted(this.options.session.getPlayers()));

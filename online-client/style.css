@@ -1405,3 +1405,59 @@ button:disabled { opacity: 0.5; cursor: default; }
   .wm-body { grid-template-columns: 1fr; grid-template-rows: minmax(300px, 1fr) auto; }
   .wm-side { max-height: 40vh; }
 }
+
+/* Fork: the Mapa page's tabs (Locais, Missões), mark filters and quest diary (etapa 3). */
+.wm-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--pp-line); }
+.wm-tab {
+  flex: 1 1 0; padding: 8px 10px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--pp-muted);
+  font: 700 13px var(--pp-serif); letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer;
+}
+.wm-tab[aria-selected="true"] { color: #f2e8d2; border-bottom-color: var(--pp-gold); }
+.wm-tab:hover { color: var(--pp-text); }
+.wm-filters { display: flex; flex-wrap: wrap; gap: 5px; }
+.wm-chip {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 0; height: auto; padding: 3px 10px; line-height: 1.4; border: 1px solid var(--pp-line); border-radius: 999px;
+  background: transparent; color: var(--pp-muted); font: 600 12px var(--pp-serif); cursor: pointer;
+}
+.wm-chip[aria-pressed="true"] { color: var(--pp-text); border-color: #6d5a40; background: rgba(236, 223, 194, 0.06); }
+.wm-chip[aria-pressed="false"] { text-decoration: line-through; opacity: 0.6; }
+.wm-chip-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.wm-chip.is-map .wm-chip-dot { background: #e7c873; }
+.wm-chip.is-main .wm-chip-dot { background: #d9a43a; }
+.wm-chip.is-side .wm-chip-dot { background: #b9c2cc; }
+.wm-chip.is-treasure .wm-chip-dot { background: #d6b345; }
+.wm-chip.is-danger .wm-chip-dot { background: #c0503f; }
+.wm-chip.is-person .wm-chip-dot { background: #d07a9a; }
+.wm-chip.is-place .wm-chip-dot { background: #5f9a63; }
+.wm-chip.is-note .wm-chip-dot { background: #5b8fd0; }
+.wm-pin[hidden], .wm-item[hidden] { display: none; }
+.wm-marker.is-quest { background: #d9a43a; color: #1b1712; border-color: #1b1712; }
+.wm-marker.is-quest.is-side { background: #b9c2cc; }
+.wm-marker.is-quest:is(.is-done, .is-failed) { filter: grayscale(0.8); opacity: 0.6; }
+.wm-marker.is-quest.is-active { box-shadow: 0 0 0 2px #1b1712, 0 0 12px rgba(217, 164, 58, 0.8); }
+.wm-pin.is-quest .wm-pin-name { opacity: 1; border: 1px solid rgba(217, 164, 58, 0.5); }
+.wm-quests { display: grid; gap: 2px; }
+.wm-quests .pp-label { margin: 10px 0 6px; }
+.wm-quest {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; padding: 8px; border: 0; border-radius: 4px;
+  background: transparent; color: var(--pp-text); text-align: left; cursor: pointer;
+}
+.wm-quest:hover, .wm-quest:focus-visible, .wm-quest.is-open { background: rgba(236, 223, 194, 0.08); outline: none; }
+.wm-quest-words { display: grid; gap: 1px; min-width: 0; }
+.wm-quest-title { font: 600 14.5px var(--pp-serif); overflow-wrap: anywhere; }
+.wm-quest-line { font: italic 12px var(--pp-serif); color: var(--pp-muted); }
+.wm-quest.is-active .wm-quest-line { color: #e3b85a; font-style: normal; }
+.wm-quest:is(.is-done, .is-failed) .wm-quest-title { color: var(--pp-muted); }
+.wm-quest.is-failed .wm-quest-title { text-decoration: line-through; }
+.wm-quests-over { margin-top: 10px; }
+.wm-quests-over summary { cursor: pointer; color: var(--pp-muted); font: 600 13px var(--pp-serif); padding: 4px; }
+.wm-quest-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+.wm-tag { padding: 1px 8px; border-radius: 3px; background: rgba(42, 32, 23, 0.12); border: 1px solid rgba(42, 32, 23, 0.35); font: 700 11px var(--pp-serif); letter-spacing: 0.05em; text-transform: uppercase; }
+.wm-tag.is-main { background: #7a1f1a; color: #f4e4c4; border-color: #c9a45c; }
+.wm-tag.is-active { background: #c98a2b; color: #1b1712; }
+.wm-tag.is-done { background: #4f8a55; color: #f4e4c4; }
+.wm-tag.is-failed { background: #555; color: #eee; }
+.wm-rewards { margin-bottom: 8px; font: 14px var(--pp-serif); }
+.wm-note .wm-show { margin-bottom: 8px; background: rgba(42, 32, 23, 0.08); color: var(--pp-ink); border-color: rgba(42, 32, 23, 0.4); }
+.wm-note .wm-show:hover { background: var(--pp-ink); color: var(--pp-paper); }
+.wm-view.is-empty { display: grid; }

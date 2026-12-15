@@ -33,3 +33,8 @@ export function resolvePinIcon(stored: unknown): PinIconId | 'number' | 'letter'
   const own = typeof stored === 'string' && !(stored in Object.prototype) ? stored : undefined;
   return pinIcons.resolvePinIcon(own);
 }
+
+/** Atlas's own test: whether an icon is one of the places (a city, a cave, a tavern…), not one of the marks. */
+export function isPlacePinIcon(id: string): boolean {
+  return pinIcons.isPlacePinIcon(id);
+}
