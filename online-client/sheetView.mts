@@ -12,6 +12,7 @@ import { iconElement } from './icons.mts';
 import { renderCard } from './cardView.mts';
 import { askModifier, wantsModifier } from './modifierDialog.mts';
 import { playContent, type PlayTab } from './playView.mts';
+import { profileContent } from './profileView.mts';
 import { actionIcon } from './actionIcons.mts';
 import { costOf } from './actionPanel.mts';
 import type { SheetEdit } from '../packages/atlas-host/src/sheets/playSheet';
@@ -271,9 +272,18 @@ export class SheetView {
     const onEdit = this.options.onEdit ? (tokenId: string, edit: SheetEdit): boolean => this.options.onEdit?.(tokenId, edit) ?? false : null;
     if (this.options.side) {
       const doc = body.ownerDocument;
-      body.replaceChildren(...(entry ? [this.el('h2', 'pp-name', entry.name ?? entry.sheet?.name ?? 'Personagem')] : []));
-      body.append(...(entry?.play && onEdit ? [playContent(entry.tokenId, entry.play, doc, (edit) => onEdit(entry.tokenId, edit), 'combat')] : []));
+      const profile = entry?.play?.profile;
+      const head = this.el('header', 'pp-head');
       if (entry) {
+        head.append(this.el('h2', 'pp-name', entry.name ?? entry.sheet?.name ?? 'Personagem'));
+        if (profile?.level !== undefined) head.append(this.el('p', 'pp-level', `Nível ${profile.level}`));
+      }
+      body.replaceChildren(...(entry ? [head] : []));
+      body.append(...(entry?.play && onEdit ? [playContent(entry.tokenId, entry.play, doc, (edit) => onEdit(entry.tokenId, edit), 'combat')] : []));
+      if (entry && profile) {
+        // A PF2e sheet: laid out here, each value with its dice button (`profileView.mts`), instead of the card.
+        body.append(profileContent(entry, profile, doc, (button, ref, title, advantage) => this.wireRoll(button, entry.tokenId, ref, title, advantage), entry.play?.restHp));
+      } else if (entry) {
         body.append(...sheetContent(
           entry, doc,
           (roll, label, title, advantage) => this.rollButton(entry.tokenId, roll, label, title, advantage),

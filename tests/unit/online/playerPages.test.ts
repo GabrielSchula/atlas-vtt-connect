@@ -103,3 +103,31 @@ describe('the notebook (Notas)', () => {
     expect(applySheetEdit(fm, { op: 'note-remove', id: 'n-9' }, null)).toBe(false);
   });
 });
+
+describe('the side column (profile)', () => {
+  it('reads the PF2e numbers of a sheet', async () => {
+    const { readProfile } = await import('../../../packages/atlas-host/src/sheets/playSheet');
+    const profile = readProfile({ level: 1, ancestry: 'Gnomo', class: 'Guerreiro', size: 'Pequeno', keywords: ['Gnomo'], ac: 18, perception: 6,
+      saves: { Fortitude: 6, Reflexos: '+9' }, stats: [0, 4, 1, 1, 1, 2], skillsaves: { Atletismo: 1 }, senses: 'Visão na penumbra', speed: '20 ft' });
+    expect(profile).toMatchObject({ level: 1, ac: 18, perception: 6, speed: '20 ft', attributes: [0, 4, 1, 1, 1, 2],
+      saves: [{ label: 'Fortitude', bonus: 6 }, { label: 'Reflexos', bonus: 9 }], lines: [['Gnomo', 'Guerreiro'], ['Pequeno']],
+      facts: [{ label: 'Sentidos', text: 'Visão na penumbra' }] });
+    expect(readProfile({ name: 'x' })).toBeNull();
+    const play = readPlayState({ ac: 18, saves: { Fortitude: 6 } }, null);
+    expect(isPlayState(play)).toBe(true);
+    expect(isPlayState({ ...play, profile: { ...play.profile, ac: 'x' } })).toBe(false);
+  });
+
+  it('rolls a value as the card\'s roll of that name, else the sheet\'s save', async () => {
+    const { profileRoll } = await import('../../../online-client/profileView.mts');
+    const entry = {
+      tokenId: 't', name: 'J', resources: [],
+      sheet: { name: 'J', subtitle: null, ac: null, hp: null, speed: null, stats: null, saves: [{ label: 'Vontade', bonus: 4 }], skills: [], lines: [], sections: [] },
+      card: { html: '', css: '', variables: {}, rolls: [{ label: 'Percepção', formula: '+6', text: '+6' }, { label: 'Modificadores: FOR', formula: '+0', text: '+0' }] },
+    };
+    expect(profileRoll(entry, 'Percepção', 'other')).toEqual({ kind: 'card', index: 0, text: '+6' });
+    expect(profileRoll(entry, 'FOR', 'other')).toEqual({ kind: 'card', index: 1, text: '+0' });
+    expect(profileRoll(entry, 'Vontade', 'save')).toEqual({ kind: 'save', index: 0 });
+    expect(profileRoll(entry, 'Iniciativa', 'other')).toBeNull();
+  });
+});

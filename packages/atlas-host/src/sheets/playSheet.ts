@@ -64,6 +64,32 @@ export interface PlayNote {
 export const LEGACY_NOTE_ID = 'anotacoes';
 const NOTE_ID = /^[a-z0-9-]{1,40}$/;
 
+/**
+ * Fork (the player's side column, as Atlas Online's): the character's numbers and lines of a PF2e sheet, read from its
+ * frontmatter so the page lays them out itself (each value with its dice button). Only these fields, each capped.
+ */
+export interface PlayProfile {
+  level?: number;
+  /** Ancestry, heritage, class; background, deity, size: each line's words, as the sheet writes them. */
+  lines: string[][];
+  keywords: string[];
+  ac?: number;
+  perception?: number;
+  initiative?: number;
+  speed?: string;
+  classDc?: number;
+  heroPoints?: number;
+  saves: { label: string; bonus: number }[];
+  /** The six modifiers, FOR to CAR; absent where the sheet has none. */
+  attributes?: number[];
+  skills: { label: string; bonus: number }[];
+  spellDc?: number;
+  spellAttack?: number;
+  /** Proficiências, Sentidos, Idiomas, Resistências: those the sheet fills. */
+  facts: { label: string; text: string }[];
+}
+export const PROFILE_LIMITS = { word: 80, keywords: 12, bonuses: 40, fact: 600 } as const;
+
 export interface PlayMission {
   name: string;
   desc: string;
@@ -85,6 +111,8 @@ export interface PlayState {
   equipped?: Partial<Record<EquipSlot, string>>;
   /** Fork: the notebook, newest first; absent from an older GM. The older notepad comes in it as one note. */
   notebook?: PlayNote[];
+  /** Fork: the numbers the side column lays out; absent from an older GM or a sheet with none of them. */
+  profile?: PlayProfile;
   notes: string;
 }
 
@@ -193,8 +221,72 @@ export function readPlayState(frontmatter: unknown, hp: { current: number; max: 
     restHp: count(fm.descanso, PLAY_LIMITS.maxHp),
     equipped,
     notebook: readNotebook(fm),
+    ...profileOf(fm),
     notes: typeof fm.anotacoes === 'string' ? fm.anotacoes.slice(0, PLAY_LIMITS.notes) : '',
   };
+}
+
+const whole = (value: unknown, min = -999, max = 999): number | undefined => {
+  const number = typeof value === 'number' ? value : typeof value === 'string' && /^\s*[+-]?\d+\s*$/.test(value) ? Number.parseInt(value, 10) : NaN;
+  return Number.isInteger(number) && number >= min && number <= max ? number : undefined;
+};
+function profileBonuses(value: unknown): { label: string; bonus: number }[] {
+  if (!isObject(value)) return [];
+  const found: { label: string; bonus: number }[] = [];
+  for (const [label, raw] of Object.entries(value)) {
+    const bonus = whole(raw);
+    const name = clean(label, PROFILE_LIMITS.word);
+    if (name && bonus !== undefined && found.length < PROFILE_LIMITS.bonuses) found.push({ label: name, bonus });
+  }
+  return found;
+}
+
+/** The PF2e numbers of a sheet (`pf2e-personagem` template); null where it has none of them. */
+export function readProfile(fm: Rec): PlayProfile | null {
+  const word = (value: unknown): string => (typeof value === 'number' ? String(value) : clean(value, PROFILE_LIMITS.word));
+  const numbers = {
+    ac: whole(fm.ac), perception: whole(fm.perception), initiative: whole(fm.initiative), classDc: whole(fm.classdc),
+    heroPoints: whole(fm.heropoints, 0, 99), spellDc: whole(fm.spelldc), spellAttack: whole(fm.spellattack), level: whole(fm.level, -1, 30),
+  };
+  const saves = profileBonuses(fm.saves);
+  const skills = profileBonuses(fm.skillsaves);
+  const stats = Array.isArray(fm.stats) ? fm.stats.slice(0, 6).map((value) => whole(value)) : [];
+  const attributes = stats.length === 6 && stats.every((value) => value !== undefined) ? stats : undefined;
+  if (numbers.ac === undefined && numbers.perception === undefined && saves.length === 0 && skills.length === 0 && !attributes) return null;
+  const facts: { label: string; text: string }[] = [];
+  for (const [key, label] of [['proficiencies', 'Proficiências'], ['senses', 'Sentidos'], ['languages', 'Idiomas'], ['resistances', 'Resistências']] as const) {
+    const text = clean(fm[key], PROFILE_LIMITS.fact);
+    if (text) facts.push({ label, text });
+  }
+  const keywords = (Array.isArray(fm.keywords) ? fm.keywords : []).map(word).filter(Boolean).slice(0, PROFILE_LIMITS.keywords);
+  const speed = word(fm.speed);
+  const profile: PlayProfile = {
+    lines: [[fm.ancestry, fm.heritage, fm.class], [fm.background, fm.deity, fm.size]].map((line) => line.map(word).filter(Boolean)).filter((line) => line.length > 0),
+    keywords, saves, skills, facts, ...(speed ? { speed } : {}), ...(attributes ? { attributes } : {}),
+  };
+  for (const [key, value] of Object.entries(numbers)) if (value !== undefined) (profile as unknown as Rec)[key] = value;
+  return profile;
+}
+
+function profileOf(fm: Rec): { profile?: PlayProfile } {
+  const profile = readProfile(fm);
+  return profile ? { profile } : {};
+}
+
+function isProfile(value: unknown): value is PlayProfile {
+  if (!isObject(value)) return false;
+  const optionalInt = (key: string): boolean => value[key] === undefined || isInt(value[key], -999, 999);
+  const words = (list: unknown, max: number): boolean => Array.isArray(list) && list.length <= max && list.every((item) => isText(item, PROFILE_LIMITS.word));
+  const bonusList = (list: unknown): boolean => Array.isArray(list) && list.length <= PROFILE_LIMITS.bonuses
+    && list.every((item) => isObject(item) && isText(item.label, PROFILE_LIMITS.word) && isInt(item.bonus, -999, 999));
+  return ['level', 'ac', 'perception', 'initiative', 'classDc', 'heroPoints', 'spellDc', 'spellAttack'].every(optionalInt)
+    && Array.isArray(value.lines) && value.lines.length <= 2 && value.lines.every((line) => words(line, 3))
+    && words(value.keywords, PROFILE_LIMITS.keywords)
+    && (value.speed === undefined || isText(value.speed, PROFILE_LIMITS.word))
+    && bonusList(value.saves) && bonusList(value.skills)
+    && (value.attributes === undefined || (Array.isArray(value.attributes) && value.attributes.length === 6 && value.attributes.every((mod) => isInt(mod, -999, 999))))
+    && Array.isArray(value.facts) && value.facts.length <= 4
+    && value.facts.every((fact) => isObject(fact) && isText(fact.label, PROFILE_LIMITS.word) && isText(fact.text, PROFILE_LIMITS.fact));
 }
 
 function readNotebook(fm: Rec): PlayNote[] {
@@ -396,5 +488,6 @@ export function isPlayState(value: unknown): value is PlayState {
       && value.notebook.every((note) => isObject(note) && typeof note.id === 'string' && NOTE_ID.test(note.id)
         && isText(note.title, PLAY_LIMITS.noteTitle) && isText(note.text, PLAY_LIMITS.notes)
         && (note.updated === undefined || (typeof note.updated === 'number' && Number.isFinite(note.updated))))))
+    && (value.profile === undefined || isProfile(value.profile))
     && isText(value.notes, PLAY_LIMITS.notes);
 }

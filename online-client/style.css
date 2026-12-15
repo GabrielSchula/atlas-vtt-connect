@@ -1108,6 +1108,43 @@ button:disabled { opacity: 0.5; cursor: default; }
 .pp-button.is-danger:hover, .pp-button.is-confirm { border-color: var(--pp-red); color: #f0b6ab; }
 .pp-step { width: 30px; min-height: 30px; padding: 0; border: 1px solid var(--pp-line); border-radius: 3px; background: transparent; color: var(--pp-text); font-size: 16px; }
 .player-page-empty { margin: 0; padding: 28px; color: var(--pp-muted); text-align: center; font: italic 17px var(--pp-serif); }
+/* The side column's character (profileView.mts): Atlas Online's layout, each value with its dice button */
+.pp-head { display: grid; gap: 2px; }
+.pp-head .pp-name { margin: 0; }
+.pp-level { margin: 0; font: italic 15px var(--pp-serif); color: var(--pp-muted); }
+.pf-profile { display: grid; gap: 4px; font-family: var(--pp-serif); }
+.pf-who { display: grid; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid var(--pp-line); }
+.pf-line { margin: 0; font: italic 15.5px var(--pp-serif); color: #dcd0b6; }
+.pf-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.pf-chip { padding: 2px 10px; border: 1px solid var(--pp-line); border-radius: 999px; font: 600 12.5px var(--pp-serif); color: var(--pp-text); background: rgba(236, 223, 194, 0.05); }
+.pf-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; padding: 14px 0 4px; }
+.pf-stats.is-small { grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 6px 0 12px; border-bottom: 1px solid var(--pp-line); }
+.pf-stat { display: grid; gap: 4px; min-width: 0; }
+.pf-stat-label { font: 600 10.5px var(--pp-serif); letter-spacing: 0.12em; text-transform: uppercase; color: var(--pp-muted); }
+.pf-stat-line { display: flex; align-items: center; gap: 6px; }
+.pf-stat-value { font: 700 22px var(--pp-serif); color: #f2e8d2; font-variant-numeric: tabular-nums; }
+.pf-stats.is-small .pf-stat-value { font-size: 16px; }
+.pf-section { padding: 10px 0 8px; border-bottom: 1px solid var(--pp-line); }
+.pf-section:last-child { border-bottom: 0; }
+.pf-heading { margin: 4px 0 8px; font: 700 15px var(--pp-serif); color: #f2e8d2; letter-spacing: 0.02em; }
+.pf-rows { display: grid; }
+.pf-row { display: grid; grid-template-columns: minmax(0, 1fr) 3.2em 30px; align-items: center; gap: 8px; min-height: 34px; padding: 0 2px; border-radius: 3px; }
+.pf-row:nth-child(odd) { background: rgba(236, 223, 194, 0.025); }
+.pf-row:hover { background: rgba(236, 223, 194, 0.07); }
+.pf-row-label { font: 600 12.5px var(--pp-serif); letter-spacing: 0.08em; text-transform: uppercase; color: #dcd0b6; overflow-wrap: anywhere; }
+.pf-row-value { text-align: right; font: 700 16px var(--pp-serif); color: #f2e8d2; font-variant-numeric: tabular-nums; }
+.pf-attributes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; text-align: center; }
+.pf-attribute { display: grid; justify-items: center; gap: 2px; padding: 6px 0; border-radius: 4px; background: rgba(236, 223, 194, 0.03); }
+.pf-attribute-name { font: 700 11px var(--pp-serif); letter-spacing: 0.1em; color: var(--pp-muted); }
+.pf-attribute-value { font: 700 18px var(--pp-serif); color: #f2e8d2; font-variant-numeric: tabular-nums; }
+.pf-dice {
+  display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 4px;
+  background: transparent; color: var(--pp-muted); cursor: pointer;
+}
+.pf-dice svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+.pf-dice:hover, .pf-dice:focus-visible { color: var(--pp-ink); background: var(--pp-paper); border-color: var(--pp-paper); outline: none; }
+.pf-dice.is-none { cursor: default; visibility: hidden; }
+.pf-fact { margin: 0; font: 14.5px/1.5 var(--pp-serif); color: #dcd0b6; }
 /* Habilidades */
 .pp-abilities-list { display: grid; gap: 4px; }
 .ab-group > .pp-label { margin-top: 26px; }
