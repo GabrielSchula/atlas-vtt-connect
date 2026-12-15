@@ -41,6 +41,11 @@ export interface PlayItem {
   category?: 'weapon' | 'equipment' | 'utility' | 'consumable';
 }
 
+/** Fork (Atlas Online's Espaços): where an item of the inventory is held or worn. Frontmatter `equipado`. */
+export const EQUIP_SLOTS = ['main', 'off', 'ammo', 'armor'] as const;
+export type EquipSlot = typeof EQUIP_SLOTS[number];
+const SLOT_KEYS: Record<EquipSlot, string> = { main: 'mao_principal', off: 'mao_secundaria', ammo: 'municao', armor: 'armadura' };
+
 export interface PlayMission {
   name: string;
   desc: string;
@@ -58,6 +63,8 @@ export interface PlayState {
   conditions?: Array<{ id: string; name: string; value: number | null }>;
   /** HP gained by the character template's eight-hour rest; absent in older templates. */
   restHp?: number;
+  /** Fork: the item named in each slot (always one of `items`); absent from an older GM. */
+  equipped?: Partial<Record<EquipSlot, string>>;
   notes: string;
 }
 
@@ -74,7 +81,9 @@ export type SheetEdit =
   | { op: 'rest' }
   | { op: 'refocus' }
   | { op: 'dying'; value: number }
-  | { op: 'notes'; text: string };
+  | { op: 'notes'; text: string }
+  /** Fork: puts an item of the inventory in a slot, or empties it (`name` null). */
+  | { op: 'equip'; slot: EquipSlot; name: string | null };
 
 type Rec = Record<string, unknown>;
 const isObject = (value: unknown): value is Rec => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -147,13 +156,29 @@ export function readPlayState(frontmatter: unknown, hp: { current: number; max: 
       status: isObject(entry) ? clean(entry.status, 40) : '' });
     if (missions.length >= PLAY_LIMITS.missions) break;
   }
+  const equipped: Partial<Record<EquipSlot, string>> = {};
+  const worn = isObject(fm.equipado) ? fm.equipado : {};
+  for (const slot of EQUIP_SLOTS) {
+    const name = clean(worn[SLOT_KEYS[slot]], PLAY_LIMITS.itemName);
+    if (name && items.some((item) => item.name === name)) equipped[slot] = name;
+  }
   return {
     hp: hp ? { current: Math.max(0, Math.round(hp.current)), max: Math.max(0, Math.round(hp.max)) } : null,
     temp: count(fm.pv_temp, PLAY_LIMITS.maxHp),
     uses, coins, items, missions, conditions,
     restHp: count(fm.descanso, PLAY_LIMITS.maxHp),
+    equipped,
     notes: typeof fm.anotacoes === 'string' ? fm.anotacoes.slice(0, PLAY_LIMITS.notes) : '',
   };
+}
+
+/** Empties the slots holding `name` once no item of that name is left. */
+function unequipGone(fm: Rec): void {
+  if (!isObject(fm.equipado)) return;
+  const list: unknown[] = Array.isArray(fm.items) ? fm.items : [];
+  const names = new Set(list.map((entry) => clean(isObject(entry) ? entry.name : entry, PLAY_LIMITS.itemName)));
+  const worn = fm.equipado;
+  for (const slot of EQUIP_SLOTS) if (worn[SLOT_KEYS[slot]] !== undefined && !names.has(clean(worn[SLOT_KEYS[slot]], PLAY_LIMITS.itemName))) delete worn[SLOT_KEYS[slot]];
 }
 
 /**
@@ -207,6 +232,7 @@ export function applySheetEdit(fm: Rec, edit: SheetEdit, hp: { current: number; 
       if (edit.op === 'item-remove') list.splice(at, 1);
       else list[at] = isObject(entry) ? { ...entry, qtd: edit.qty } : { name: edit.name, desc: '', qtd: edit.qty };
       fm.items = list;
+      if (edit.op === 'item-remove') unequipGone(fm);
       return null;
     }
     case 'rest': {
@@ -230,6 +256,17 @@ export function applySheetEdit(fm: Rec, edit: SheetEdit, hp: { current: number; 
     case 'notes':
       fm.anotacoes = edit.text;
       return null;
+    case 'equip': {
+      const worn = isObject(fm.equipado) ? fm.equipado : {};
+      if (edit.name === null) delete worn[SLOT_KEYS[edit.slot]];
+      else {
+        const list: unknown[] = Array.isArray(fm.items) ? fm.items : [];
+        if (!list.some((entry) => clean(isObject(entry) ? entry.name : entry, PLAY_LIMITS.itemName) === edit.name)) return false;
+        worn[SLOT_KEYS[edit.slot]] = edit.name;
+      }
+      fm.equipado = worn;
+      return null;
+    }
   }
 }
 
@@ -252,6 +289,7 @@ export function isSheetEdit(value: unknown): value is SheetEdit {
     case 'refocus': return true;
     case 'dying': return isInt(value.value, 0, 4);
     case 'notes': return isText(value.text, PLAY_LIMITS.notes);
+    case 'equip': return (EQUIP_SLOTS as readonly unknown[]).includes(value.slot) && (value.name === null || name(value.name));
     default: return false;
   }
 }
@@ -276,5 +314,7 @@ export function isPlayState(value: unknown): value is PlayState {
       && value.conditions.every((condition) => isObject(condition) && isText(condition.id, 100) && isText(condition.name, 100)
         && (condition.value === null || isInt(condition.value, 0, 99)))))
     && (value.restHp === undefined || isInt(value.restHp, 0, PLAY_LIMITS.maxHp))
+    && (value.equipped === undefined || (isObject(value.equipped) && Object.entries(value.equipped)
+      .every(([slot, item]) => (EQUIP_SLOTS as readonly string[]).includes(slot) && isText(item, PLAY_LIMITS.itemName))))
     && isText(value.notes, PLAY_LIMITS.notes);
 }

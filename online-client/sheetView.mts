@@ -32,6 +32,13 @@ export interface SheetViewOptions {
   /** `bonus`: the modifier chosen with Ctrl (Cmd on a Mac), 0 without it. */
   onUse?(tokenId: string, name: string, bonus?: number): void;
   onClose?(): void;
+  /**
+   * Fork (the player's pages): a side column instead of a drawer: hit points, conditions and recovery, then the card
+   * without the fields named in `side` (shown on pages of their own); no faces, no close.
+   */
+  side?: readonly string[];
+  /** Fork: the token picked changed (its tab clicked). */
+  onPick?(tokenId: string): void;
   /** Whether this drawer's surface has the keyboard: inside Obsidian other panes' Escape must not close it. */
   active?: () => boolean;
   doc?: Document;
@@ -99,6 +106,17 @@ export class SheetView {
         this.render();
       }, 0);
     }, { signal });
+  }
+
+  /** Fork: picks the token whose sheet is shown (kept in step across the player's pages). */
+  pick(tokenId: string | null): void {
+    if (!tokenId || tokenId === this.picked || !this.entries.some((entry) => entry.tokenId === tokenId)) return;
+    this.picked = tokenId;
+    if (this.open) this.render();
+  }
+
+  get pickedToken(): string | null {
+    return this.picked;
   }
 
   /** The player's sheets now (`token-sheets`); none hides the button and closes the drawer. */
@@ -245,11 +263,27 @@ export class SheetView {
       tab.addEventListener('click', () => {
         this.picked = entry.tokenId;
         this.render();
+        this.options.onPick?.(entry.tokenId);
       });
       tabs.append(tab);
     }
     const entry = this.entries.find((candidate) => candidate.tokenId === this.picked);
     const onEdit = this.options.onEdit ? (tokenId: string, edit: SheetEdit): boolean => this.options.onEdit?.(tokenId, edit) ?? false : null;
+    if (this.options.side) {
+      const doc = body.ownerDocument;
+      body.replaceChildren(...(entry ? [this.el('h2', 'pp-name', entry.name ?? entry.sheet?.name ?? 'Personagem')] : []));
+      body.append(...(entry?.play && onEdit ? [playContent(entry.tokenId, entry.play, doc, (edit) => onEdit(entry.tokenId, edit), 'combat')] : []));
+      if (entry) {
+        body.append(...sheetContent(
+          entry, doc,
+          (roll, label, title, advantage) => this.rollButton(entry.tokenId, roll, label, title, advantage),
+          (link, roll, title, advantage) => this.wireRoll(link, entry.tokenId, roll, title, advantage),
+          this.options.onUse ? (name, bonus) => this.options.onUse?.(entry.tokenId, name, bonus) : undefined,
+          this.options.side,
+        ));
+      }
+      return;
+    }
     if (entry?.play && onEdit) {
       const faces = this.el('div', 'sheet-faces');
       faces.setAttribute('role', 'tablist');
@@ -293,7 +327,8 @@ export type RollBinder = (link: HTMLElement, roll: SheetRollRef, title: string, 
  * the accent, with "current / max"), and its stat block, the rolls in it made by `roll`. The drawer and the Ctrl+hover
  * preview draw it alike.
  */
-export function sheetContent(entry: TokenSheet, doc: Document, roll: RollMaker, bindRoll?: RollBinder, onUse?: (name: string, bonus?: number) => void): HTMLElement[] {
+export function sheetContent(entry: TokenSheet, doc: Document, roll: RollMaker, bindRoll?: RollBinder, onUse?: (name: string, bonus?: number) => void,
+  hide: readonly string[] = []): HTMLElement[] {
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] => {
     const element = doc.createElement(tag);
     if (className) element.className = className;
@@ -328,7 +363,7 @@ export function sheetContent(entry: TokenSheet, doc: Document, roll: RollMaker, 
       };
       button.addEventListener('click', use);
       button.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') use(event); });
-    } : undefined);
+    } : undefined, hide);
     parts.push(card);
   } else parts.push(el('h3', 'sheet-name', entry.name ?? sheet?.name ?? 'Token'));
   if (sheet?.subtitle && !card) parts.push(el('p', 'sheet-subtitle', sheet.subtitle));

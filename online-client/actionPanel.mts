@@ -32,6 +32,10 @@ export interface ActionEntry {
   cost: string;
   text: string;
   rolls: ActionRoll[];
+  /** The entry's extras as the card shows them (Bônus, Dano, Traços…), label and value, in order. */
+  extras: { label: string; text: string }[];
+  /** The card's field it came from (`attacks`, `actions`…). */
+  prop: string;
 }
 
 export interface ActionGroup {
@@ -81,10 +85,17 @@ export function actionGroups(root: ParentNode): ActionGroup[] {
         const name = parsed.name;
         // A reaction says so by its block: its glyph even where its name carries no cost.
         const cost = parsed.cost || (prop === 'reactions' ? '⟲' : '');
-        const text = Array.from(item.querySelectorAll('.atlas-sb-markdown')).map((part) => part.textContent?.trim() ?? '').filter(Boolean).join(' ');
+        const extras = Array.from(item.querySelectorAll('.atlas-sb-entry-extra')).flatMap((extra) => {
+          const label = extra.querySelector('.atlas-sb-entry-extra-label')?.textContent?.trim() ?? '';
+          const value = (extra.textContent ?? '').trim().slice(label.length).trim();
+          return value ? [{ label, text: value }] : [];
+        });
+        const text = Array.from(item.querySelectorAll('.atlas-sb-markdown'))
+          .filter((part) => !part.closest('.atlas-sb-entry-extra'))
+          .map((part) => part.textContent?.trim() ?? '').filter(Boolean).join(' ');
         let group = groups.get(title);
         if (!group) groups.set(title, (group = { title, entries: [] }));
-        group.entries.push({ name, cost, text, rolls });
+        group.entries.push({ name, cost, text, rolls, extras, prop });
       }
     }
   }

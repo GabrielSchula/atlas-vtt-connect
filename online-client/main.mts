@@ -33,6 +33,9 @@ import { SaveView } from './saveView.mts';
 import type { TokenSheet } from '../packages/atlas-host/src/sheets/sheets';
 import { SheetView } from './sheetView.mts';
 import { ActionsView } from './actionsView.mts';
+import { playContent } from './playView.mts';
+import { inventoryMain, inventorySide } from './inventoryPage.mts';
+import type { SheetEdit } from '../packages/atlas-host/src/sheets/playSheet';
 import { StrikeView } from './strikeView.mts';
 import { DiceTrayView } from './diceTrayView.mts';
 import { fillList } from './fillList.mts';
@@ -234,50 +237,104 @@ const actions = new ActionsView({
   onStrike: (ask) => strikes?.aim(ask),
   onUse: (tokenId, name, bonus) => uses.use(tokenId, name, bonus ?? 0),
 });
+// Fork: the player's pages, numbered as Atlas Online's (1 Mesa, 2 Personagem, 3 Habilidades, 4 Inventário): a side
+// column with the character (or, on Inventário, the purse and slots) and the page beside it. Keys 1–4 switch.
 type PlayerPage = 'table' | 'character' | 'abilities' | 'inventory';
+const PAGE_TITLES: Record<PlayerPage, string> = { table: 'Mesa', character: 'Personagem', abilities: 'Habilidades', inventory: 'Inventário' };
+const SIDE_HIDDEN = ['name', 'attacks', 'actions', 'reactions', 'features', 'feats', 'magic', 'items', 'usos', 'money', 'moedas', 'bulk'] as const;
 let activePage: PlayerPage = 'table';
 let changingPage = false;
 const page = element<HTMLElement>('player-page');
-const pageSheet = new SheetView({
-  panel: element('page-sheet'), body: element('page-sheet-body'), tabs: element('page-sheet-tabs'),
-  closeButton: element('page-sheet-close'), toggleButton: element('page-sheet-trigger'),
+const pickedSheet = (): TokenSheet | undefined => sheetEntries.find((entry) => entry.tokenId === sideSheet.pickedToken) ?? sheetEntries[0];
+const sendEdit = (tokenId: string) => (edit: SheetEdit): boolean => session?.sendSheetEdit(tokenId, edit) ?? false;
+const sideSheet = new SheetView({
+  panel: element('pp-sheet'), body: element('pp-sheet-body'), tabs: element('pp-sheet-tabs'),
+  closeButton: element('pp-sheet-close'), toggleButton: element('pp-sheet-trigger'),
+  side: SIDE_HIDDEN,
   onRoll: (tokenId, roll) => session?.sendSheetRoll(tokenId, roll) ?? false,
   onEdit: (tokenId, edit) => session?.sendSheetEdit(tokenId, edit) ?? false,
   onUse: (tokenId, name, bonus) => { showPage('table'); uses.use(tokenId, name, bonus ?? 0); },
-  onClose: () => { if (!changingPage && activePage !== 'table') showPage('table'); },
+  onPick: (tokenId) => { pageActions.pick(tokenId); renderPageMain(); },
+  onClose: () => { if (!changingPage && (activePage === 'character' || activePage === 'abilities')) showPage('table'); },
 });
 const pageActions = new ActionsView({
-  button: element<HTMLButtonElement>('page-actions-trigger'), menu: element('page-actions-list'), page: true,
+  button: element<HTMLButtonElement>('pp-abilities-trigger'), menu: element('pp-abilities-list'), page: true,
   onRoll: (tokenId, roll) => session?.sendSheetRoll(tokenId, roll) ?? false,
   onStrike: (ask) => { showPage('table'); strikes?.aim(ask); },
   onUse: (tokenId, name, bonus) => { showPage('table'); uses.use(tokenId, name, bonus ?? 0); },
   onClose: () => { if (!changingPage && activePage === 'abilities') showPage('table'); },
 });
+/** A sheet that came while the player typed on a page: drawn once they leave the field. */
+let pageRenderLater = false;
+const pageTyping = (): boolean => {
+  const active = document.activeElement;
+  return active instanceof HTMLElement && page.contains(active) && !element('pp-sheet').contains(active)
+    && !element('pp-abilities').contains(active) && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
+};
+page.addEventListener('focusout', () => window.setTimeout(() => {
+  if (pageRenderLater && !pageTyping()) {
+    pageRenderLater = false;
+    renderPageMain();
+  }
+}, 0));
+function renderPageMain(): void {
+  if (pageTyping()) {
+    pageRenderLater = true;
+    return;
+  }
+  const entry = pickedSheet();
+  const character = element<HTMLElement>('pp-character');
+  const inventory = element<HTMLElement>('pp-inventory');
+  const inventorySideBox = element<HTMLElement>('pp-inventory-side');
+  element<HTMLElement>('pp-empty').hidden = sheetEntries.length > 0;
+  if (activePage === 'character') {
+    character.replaceChildren(...(entry?.play ? [
+      playContent(entry.tokenId, entry.play, document, sendEdit(entry.tokenId), 'notes'),
+      playContent(entry.tokenId, entry.play, document, sendEdit(entry.tokenId), 'missions'),
+    ] : []));
+  }
+  if (activePage === 'inventory') {
+    inventory.replaceChildren(...(entry?.play ? [inventoryMain(entry.tokenId, entry.play, document, sendEdit(entry.tokenId))] : []));
+    inventorySideBox.replaceChildren(...(entry?.play ? [inventorySide(entry.play, document, sendEdit(entry.tokenId))] : []));
+  }
+}
 function showPage(next: PlayerPage): void {
   if (changingPage) return;
   changingPage = true;
   activePage = next;
   table.dataset.page = next;
   page.hidden = next === 'table';
-  element<HTMLElement>('page-sheet').hidden = next !== 'character' && next !== 'inventory';
-  element<HTMLElement>('page-actions').hidden = next !== 'abilities';
-  element<HTMLElement>('player-page-title').textContent = next === 'inventory' ? 'Inventário' : next === 'abilities' ? 'Habilidades' : 'Personagem';
-  page.setAttribute('aria-label', element<HTMLElement>('player-page-title').textContent ?? 'Personagem');
+  page.dataset.page = next;
+  page.setAttribute('aria-label', PAGE_TITLES[next]);
   for (const button of document.querySelectorAll<HTMLButtonElement>('#player-nav [data-page]')) {
     if (button.dataset.page === next) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
   }
-  if (next === 'character' || next === 'inventory') pageSheet.openFace(next === 'inventory' ? 'inventory' : 'sheet');
-  else pageSheet.setOpen(false);
+  element<HTMLElement>('pp-character').hidden = next !== 'character';
+  element<HTMLElement>('pp-abilities').hidden = next !== 'abilities';
+  element<HTMLElement>('pp-inventory').hidden = next !== 'inventory';
+  element<HTMLElement>('pp-inventory-side').hidden = next !== 'inventory';
+  sideSheet.setOpen(next === 'character' || next === 'abilities');
+  pageActions.pick(sideSheet.pickedToken);
   pageActions.show(next === 'abilities');
+  renderPageMain();
   changingPage = false;
 }
 element<HTMLElement>('player-nav').addEventListener('click', (event) => {
   const button = (event.target as Element | null)?.closest<HTMLButtonElement>('button[data-page]');
   const next = button?.dataset.page;
-  if (next === 'table' || next === 'character' || next === 'abilities' || next === 'inventory') showPage(next);
+  if (next && next in PAGE_TITLES) showPage(next as PlayerPage);
 });
-element<HTMLButtonElement>('player-page-close').addEventListener('click', () => showPage('table'));
+document.addEventListener('keydown', (event) => {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.repeat || table.hidden) return;
+  const target = event.target as HTMLElement | null;
+  if (target && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable)) return;
+  const pages: PlayerPage[] = ['table', 'character', 'abilities', 'inventory'];
+  const next = pages[Number.parseInt(event.key, 10) - 1];
+  if (!next || !/^[1-9]$/.test(event.key)) return;
+  event.preventDefault();
+  showPage(next);
+});
 // Fork: a Golpe aimed at a token on the 2D map, checked and rolled by the GM's Atlas.
 const strikes = map ? new StrikeView({
   panel: element('strike-panel'),
@@ -589,10 +646,15 @@ if (!target) {
         sheetEntries = entries;
         sheets.receive(entries);
         actions.receive(entries);
-        pageSheet.receive(entries);
+        sideSheet.receive(entries);
         pageActions.receive(entries);
-        element<HTMLElement>('page-sheet-empty').hidden = entries.length > 0;
-        element<HTMLElement>('page-actions-empty').hidden = entries.some((entry) => entry.card !== undefined && entry.card !== null);
+        pageActions.pick(sideSheet.pickedToken);
+        if (activePage !== 'table') {
+          // A sheet arriving closes nothing: the side column and the abilities stay open on their page.
+          sideSheet.setOpen(activePage === 'character' || activePage === 'abilities');
+          pageActions.show(activePage === 'abilities');
+          renderPageMain();
+        }
         map.setSheets(entries);
       },
       onPinNote: (answer) => map.receiveNote(answer),
