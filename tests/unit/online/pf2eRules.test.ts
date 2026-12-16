@@ -57,6 +57,7 @@ describe('Snagging Strike (fork)', () => {
   it('knows the feat by name and holds until the striker\'s next turn or 5 ft away', () => {
     expect(isSnaggingStrike('Snagging Strike · 1 ação')).toBe(true);
     expect(isSnaggingStrike('Golpe Enganchador')).toBe(true);
+    expect(isSnaggingStrike('Golpe Fisgador · 1 ação')).toBe(true);
     expect(isSnaggingStrike('Golpe Reativo')).toBe(false);
     const snag = { at: { round: 1, turn: 0 }, time: 0 };
     expect(snagHolds(snag, { round: 1, turn: 1 }, 0, 0, 5)).toBe(true);

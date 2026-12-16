@@ -306,9 +306,9 @@ export function feintHolds(feint: Feint, now: TurnMark | null, mine: number, tim
 
 // ---------- Snagging Strike (fighter) ----------
 
-/** Whether an action's name is Snagging Strike (the fighter's feat), in English or Portuguese. */
+/** Whether an action's name is Snagging Strike (the fighter's feat), in English or Portuguese (Golpe Fisgador, as the Brazilian Player Core names it). */
 export function isSnaggingStrike(name: string): boolean {
-  return /\b(snagging strike|golpe (enganchador|agarrador))\b/i.test(name.normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+  return /\b(snagging strike|golpe (fisgador|enganchador|agarrador))\b/i.test(name.normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
 }
 
 /** The reach of a free hand: a target farther than this can't be Snagging Struck, and leaving it ends the off-guard. */

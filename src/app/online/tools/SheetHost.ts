@@ -378,7 +378,7 @@ export class SheetHost implements SessionHandler {
     const attackRoll = card?.rolls[message.attack.index];
     const attackWritten = card ? cardRollFormula(card, message.attack.index, message.attack.text) : null;
     const weaponName = strikeName(attackRoll?.label || 'Golpe').slice(0, 120);
-    const strike = (message.snag ? `Snagging Strike (${weaponName})` : weaponName).slice(0, 120);
+    const strike = (message.snag ? `Golpe Fisgador (${weaponName})` : weaponName).slice(0, 120);
     const shownTarget = Object.hasOwn(sent.tokens, message.target) ? sent.tokens[message.target] : undefined;
     const targetShown = (shownTarget?.name ?? 'Criatura').slice(0, 120);
     if (!this.attackLimit.allow(player.playerId, this.now())) return reply({ strike, target: targetShown, refused: 'busy' });

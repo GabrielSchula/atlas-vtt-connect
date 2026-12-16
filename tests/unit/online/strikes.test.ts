@@ -558,7 +558,7 @@ describe('Strikes: Snagging Strike (fork)', () => {
 
     const w = snagWorld();
     w.send(SNAG);
-    expect(w.results()[0]).toMatchObject({ strike: 'Snagging Strike (Espada longa)', degree: 2 });
+    expect(w.results()[0]).toMatchObject({ strike: 'Golpe Fisgador (Espada longa)', degree: 2 });
     expect(w.setCondition).toHaveBeenCalledWith('v1', 'ogre', 'off-guard', 1);
 
     const miss = snagWorld(undefined, 2);
