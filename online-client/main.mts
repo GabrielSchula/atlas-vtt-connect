@@ -273,6 +273,7 @@ const pageActions = new ActionsView({
   onStrike: (ask) => { showPage('table'); strikes?.aim(ask); },
   onUse: (tokenId, name, bonus) => { showPage('table'); uses.use(tokenId, name, bonus ?? 0); },
   onClose: () => { if (!changingPage && activePage === 'abilities') showPage('table'); },
+  onEdit: (tokenId, edit) => sendEdit(tokenId)(edit),
 });
 /** A sheet that came while the player typed on a page: drawn once they leave the field. */
 let pageRenderLater = false;

@@ -255,3 +255,44 @@ describe('a skill\'s parts (proficiency and the rest)', () => {
     expect(row?.querySelector('.pf-row-value')?.textContent).toBe('+1');
   });
 });
+
+describe('the alchemist\'s Alquimia block', () => {
+  const fm = {
+    usos: [{ name: 'Frascos versáteis', max: 6, used: 2, descanso: 'manual' }, { name: 'Alquimia avançada', max: 8, used: 0, descanso: 'manual' }, { name: 'Ponto de foco', max: 1, used: 1 }],
+    formulas: [{ name: 'Frasco de Ácido (menor)', desc: 'Bomba.' }, { name: 'Antídoto (menor)', desc: 'Elixir.' }],
+    items: [{ name: 'Frasco de Ácido (menor)', qtd: 2, categoria: 'consumível' }],
+    descanso: 1,
+  };
+  it('sends the formula book, and a rest leaves the counters kept by hand', () => {
+    const play = readPlayState(fm, { current: 5, max: 15 });
+    expect(play.formulas?.map((formula) => formula.name)).toEqual(['Frasco de Ácido (menor)', 'Antídoto (menor)']);
+    expect(isPlayState(play)).toBe(true);
+    const copy = structuredClone(fm);
+    applySheetEdit(copy, { op: 'rest' }, { current: 5, max: 15 });
+    expect(copy.usos.map((use) => use.used)).toEqual([2, 0, 0]);
+  });
+
+  it('makes, spends and counts the items of the book', () => {
+    const play = readPlayState(fm, { current: 5, max: 15 });
+    const button = document.createElement('button');
+    const menu = document.createElement('div');
+    document.body.append(button, menu);
+    const edits: unknown[] = [];
+    const view = new ActionsView({ button, menu, page: true, onRoll: () => true, onEdit: (_id, edit) => { edits.push(edit); return true; } });
+    view.receive([{ tokenId: 't1', name: 'Jeferson', resources: [], sheet: null, play, card: { html: '<div></div>', rolls: [] } } as never]);
+    view.show(true);
+    expect([...menu.querySelectorAll('.ab-counter-value')].map((value) => value.textContent)).toEqual(['4', '8']);
+    const row = (name: string): HTMLElement => [...menu.querySelectorAll<HTMLElement>('.ab-alchemy .ab-row')].find((each) => each.querySelector('.ab-name')?.textContent === name)!;
+    expect(row('Frasco de Ácido (menor)').querySelector('.ab-qty-value')?.textContent).toBe('×2');
+    // Rápida: one vial for one more acid flask.
+    row('Frasco de Ácido (menor)').querySelector<HTMLButtonElement>('.ab-make .ab-step')!.click();
+    expect(edits).toEqual([{ op: 'use', index: 0, name: 'Frascos versáteis', used: 3 }, { op: 'item-qty', index: 0, name: 'Frasco de Ácido (menor)', qty: 3 }]);
+    // + on a formula with none: a new consumable item; Usar with none spends nothing.
+    edits.length = 0;
+    const antidote = row('Antídoto (menor)');
+    antidote.querySelector<HTMLButtonElement>('.actions-roll.is-use')!.click();
+    expect(edits).toEqual([]);
+    [...antidote.querySelectorAll<HTMLButtonElement>('.ab-qty .ab-step')][1]!.click();
+    expect(edits).toEqual([{ op: 'item-add', name: 'Antídoto (menor)', qty: 1, desc: 'Elixir.', category: 'consumable' }]);
+  });
+});

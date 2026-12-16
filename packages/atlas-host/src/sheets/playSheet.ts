@@ -24,6 +24,8 @@ export const PLAY_LIMITS = {
   noteTitle: 80,
   noteId: 40,
   maxQty: 9999,
+  /** Fork (the alchemist's formula book): formulas sent at most. */
+  formulas: 40,
   maxCoins: 9_999_999,
   maxHp: 99_999,
   /** Edits a player may ask for per second. */
@@ -37,6 +39,15 @@ export interface PlayUse {
   name: string;
   max: number;
   used: number;
+}
+
+/**
+ * Fork (the alchemist): a formula of the character's formula book (frontmatter `formulas` [{name, desc}] or names).
+ * How many are made is the inventory's item of that name (absent: none); `desc` is what a new one is written with.
+ */
+export interface PlayFormula {
+  name: string;
+  desc: string;
 }
 
 export interface PlayItem {
@@ -165,6 +176,8 @@ export interface PlayState {
   notebook?: PlayNote[];
   /** Fork: the numbers the side column lays out; absent from an older GM or a sheet with none of them. */
   profile?: PlayProfile;
+  /** Fork (the alchemist): the formula book; absent from an older GM or a sheet with none. */
+  formulas?: PlayFormula[];
   notes: string;
 }
 
@@ -266,6 +279,13 @@ export function readPlayState(frontmatter: unknown, hp: { current: number; max: 
     const name = clean(worn[SLOT_KEYS[slot]], PLAY_LIMITS.itemName);
     if (name && items.some((item) => item.name === name)) equipped[slot] = name;
   }
+  const formulas: PlayFormula[] = [];
+  for (const entry of Array.isArray(fm.formulas) ? fm.formulas : []) {
+    const name = clean(isObject(entry) ? entry.name : entry, PLAY_LIMITS.itemName);
+    if (!name || formulas.some((formula) => formula.name === name)) continue;
+    formulas.push({ name, desc: isObject(entry) ? clean(entry.desc, PLAY_LIMITS.itemDesc) : '' });
+    if (formulas.length >= PLAY_LIMITS.formulas) break;
+  }
   return {
     hp: hp ? { current: Math.max(0, Math.round(hp.current)), max: Math.max(0, Math.round(hp.max)) } : null,
     temp: count(fm.pv_temp, PLAY_LIMITS.maxHp),
@@ -274,6 +294,7 @@ export function readPlayState(frontmatter: unknown, hp: { current: number; max: 
     equipped,
     notebook: readNotebook(fm),
     ...profileOf(fm),
+    ...(formulas.length > 0 ? { formulas } : {}),
     notes: typeof fm.anotacoes === 'string' ? fm.anotacoes.slice(0, PLAY_LIMITS.notes) : '',
   };
 }
@@ -436,7 +457,8 @@ export function applySheetEdit(fm: Rec, edit: SheetEdit, hp: { current: number; 
       const gain = count(fm.descanso, PLAY_LIMITS.maxHp);
       if (gain < 1) return false;
       if (Array.isArray(fm.usos)) {
-        for (const entry of fm.usos) if (isObject(entry) && count(entry.max, 99) >= 1) entry.used = 0;
+        // A counter the sheet keeps by hand (`descanso: manual`, the alchemist's vials) is left as it is.
+        for (const entry of fm.usos) if (isObject(entry) && count(entry.max, 99) >= 1 && clean(entry.descanso, 20).toLowerCase() !== 'manual') entry.used = 0;
       }
       return Math.min(hp.max, hp.current + gain);
     }
@@ -538,6 +560,8 @@ export function isPlayState(value: unknown): value is PlayState {
       && value.conditions.every((condition) => isObject(condition) && isText(condition.id, 100) && isText(condition.name, 100)
         && (condition.value === null || isInt(condition.value, 0, 99)))))
     && (value.restHp === undefined || isInt(value.restHp, 0, PLAY_LIMITS.maxHp))
+    && (value.formulas === undefined || (Array.isArray(value.formulas) && value.formulas.length <= PLAY_LIMITS.formulas
+      && value.formulas.every((formula) => isObject(formula) && isText(formula.name, PLAY_LIMITS.itemName) && typeof formula.desc === 'string' && formula.desc.length <= PLAY_LIMITS.itemDesc)))
     && (value.equipped === undefined || (isObject(value.equipped) && Object.entries(value.equipped)
       .every(([slot, item]) => (EQUIP_SLOTS as readonly string[]).includes(slot) && isText(item, PLAY_LIMITS.itemName))))
     && (value.notebook === undefined || (Array.isArray(value.notebook) && value.notebook.length <= PLAY_LIMITS.noteCount

@@ -1461,3 +1461,24 @@ button:disabled { opacity: 0.5; cursor: default; }
 .wm-note .wm-show { margin-bottom: 8px; background: rgba(42, 32, 23, 0.08); color: var(--pp-ink); border-color: rgba(42, 32, 23, 0.4); }
 .wm-note .wm-show:hover { background: var(--pp-ink); color: var(--pp-paper); }
 .wm-view.is-empty { display: grid; }
+
+/* Fork: the alchemist's Alquimia block (Habilidades): the two counters, then each formula with Rápida, Avançada, − ×N +. */
+.ab-counters { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin: 4px 0 12px; }
+.ab-counter { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--pp-line); border-radius: 4px; background: rgba(236, 223, 194, 0.04); }
+.ab-counter-label { font: 700 11.5px var(--pp-serif); letter-spacing: 0.08em; text-transform: uppercase; color: var(--pp-muted); }
+.ab-counter-line { display: flex; align-items: baseline; gap: 6px; }
+.ab-counter-value { font: 700 24px var(--pp-serif); color: #f2e8d2; }
+.ab-counter-max { flex: 1 1 auto; color: var(--pp-muted); font: 15px var(--pp-serif); }
+.ab-counter-hint { font: italic 12px var(--pp-serif); color: var(--pp-muted); }
+.ab-alchemy-buttons { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; padding-right: 8px; }
+.ab-alchemy-buttons > .actions-rolls { display: flex; gap: 6px; }
+.ab-make, .ab-qty { display: flex; align-items: center; gap: 4px; }
+.ab-step {
+  min-width: 30px; min-height: 30px; padding: 3px 9px; border: 1px solid var(--pp-line); border-radius: 3px; background: transparent;
+  color: var(--pp-text); font: 700 12.5px var(--pp-serif); cursor: pointer;
+}
+.ab-step:hover { background: rgba(236, 223, 194, 0.12); }
+.ab-step[aria-disabled="true"], .ab-buttons .actions-roll[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
+.ab-qty-value { min-width: 2.4em; text-align: center; font: 700 15px var(--pp-serif); color: #f2e8d2; }
+.ab-qty-value.is-none { color: var(--pp-muted); }
+.ab-qty-note { font: italic 13px var(--pp-serif); color: var(--pp-muted); }

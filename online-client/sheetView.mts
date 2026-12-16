@@ -279,7 +279,7 @@ export class SheetView {
         if (profile?.level !== undefined) head.append(this.el('p', 'pp-level', `Nível ${profile.level}`));
       }
       body.replaceChildren(...(entry ? [head] : []));
-      body.append(...(entry?.play && onEdit ? [playContent(entry.tokenId, entry.play, doc, (edit) => onEdit(entry.tokenId, edit), 'combat')] : []));
+      body.append(...(entry?.play && onEdit ? [playContent(entry.tokenId, entry.play, doc, (edit) => onEdit(entry.tokenId, edit), 'combat', { uses: false })] : []));
       if (entry && profile) {
         // A PF2e sheet: laid out here, each value with its dice button (`profileView.mts`), instead of the card.
         body.append(profileContent(entry, profile, doc, (button, ref, title, advantage) => this.wireRoll(button, entry.tokenId, ref, title, advantage), entry.play?.restHp));

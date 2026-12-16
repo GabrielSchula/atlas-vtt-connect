@@ -7,6 +7,7 @@
  * sheet of the player's has a card.
  */
 import type { AdvantageSide, SheetRollRef, TokenSheet } from '../packages/atlas-host/src/sheets/sheets';
+import type { PlayFormula, PlayState, SheetEdit } from '../packages/atlas-host/src/sheets/playSheet';
 import { toolIconUrl } from '../src/app/online/page/toolIcons';
 import { actionGroups, type ActionEntry } from './actionPanel.mts';
 import { sanitizeCardHtml } from './cardView.mts';
@@ -31,6 +32,8 @@ export interface ActionsViewOptions {
   onUse?(tokenId: string, name: string, bonus?: number): void;
   /** Fork: a Golpe's attack waits for its target on the map (`strikeView.mts`) instead of rolling at once. */
   onStrike?(strike: StrikeAsk): void;
+  /** Fork (the alchemist's Alquimia block): a change to the sheet (a counter, an item's quantity), asked of the GM. */
+  onEdit?(tokenId: string, edit: SheetEdit): boolean;
 }
 
 /** A Golpe the player asked to make: its attack and damage rolls on the card, its words (the range), side and modifier. */
@@ -205,6 +208,127 @@ export class ActionsView {
   }
 
   /**
+   * Fork (the alchemist's Alquimia block, as Pathbuilder's): the versatile vials and the day's advanced alchemy, each
+   * with − and + (kept by hand: a rest leaves them); then the versatile vial thrown as a bomb, and each formula of the
+   * book with how many are made (the inventory's item), Rápida (Quick Alchemy: one vial for one) and Avançada (one of
+   * the day's advanced alchemy for one), − and +, and its own buttons from the sheet: Ataque or Usar spends one, and
+   * waits while there is none (Dano does not).
+   */
+  private alchemy(entry: TokenSheet, play: PlayState, formulas: readonly PlayFormula[], box: HTMLElement,
+    alchemical: Map<string, { action: ActionEntry; group: string }>, base: (text: string) => string,
+    addRow: (key: string, action: ActionEntry, groupTitle: string, buttons: HTMLElement) => void,
+    sheetButtons: (groupTitle: string, action: ActionEntry) => HTMLElement): void {
+    const doc = this.options.menu.ownerDocument;
+    const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] => {
+      const element = doc.createElement(tag);
+      if (className) element.className = className;
+      if (text !== undefined) element.textContent = text;
+      return element;
+    };
+    const send = (edit: SheetEdit): boolean => this.options.onEdit?.(entry.tokenId, edit) ?? false;
+    const counter = (pattern: RegExp): { index: number; name: string; max: number; used: number } | null => {
+      const index = play.uses.findIndex((use) => pattern.test(base(use.name)));
+      const use = play.uses[index];
+      return use ? { index, ...use } : null;
+    };
+    const vials = counter(/^frascos? versat/);
+    const advanced = counter(/^alquimia avan/);
+    const spend = (use: ReturnType<typeof counter>, by: number): boolean => {
+      if (!use) return false;
+      const used = Math.min(use.max, Math.max(0, use.used + by));
+      return used !== use.used && send({ op: 'use', index: use.index, name: use.name, used });
+    };
+    const small = (label: string, aria: string, run: () => void, enabled = true): HTMLButtonElement => {
+      const button = el('button', 'ab-step', label);
+      button.type = 'button';
+      button.setAttribute('aria-label', aria);
+      if (!enabled) button.setAttribute('aria-disabled', 'true');
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        if (enabled) run();
+      });
+      return button;
+    };
+
+    // The two counters.
+    const counters = el('div', 'ab-counters');
+    for (const [use, label, hint] of [[vials, 'Frascos versáteis', '+2 a cada 10 min de exploração'], [advanced, 'Alquimia avançada', 'itens das preparações diárias']] as const) {
+      if (!use) continue;
+      const card = el('div', 'ab-counter');
+      const left = use.max - use.used;
+      card.append(el('span', 'ab-counter-label', label));
+      const line = el('div', 'ab-counter-line');
+      line.append(el('strong', 'ab-counter-value', String(left)), el('span', 'ab-counter-max', `/ ${use.max}`),
+        small('−', `${label}: gastar 1`, () => spend(use, 1), left > 0), small('+', `${label}: recuperar 1`, () => spend(use, -1), use.used > 0));
+      card.append(line, el('span', 'ab-counter-hint', hint));
+      counters.append(card);
+    }
+    if (counters.childElementCount > 0) box.append(counters);
+
+    const qtyOf = (name: string): { index: number; qty: number } => {
+      const index = play.items.findIndex((item) => base(item.name) === base(name));
+      return { index, qty: index >= 0 ? play.items[index]!.qty : 0 };
+    };
+    const setQty = (formula: PlayFormula, qty: number): boolean => {
+      const { index } = qtyOf(formula.name);
+      const item = play.items[index];
+      if (item) return send({ op: 'item-qty', index, name: item.name, qty: Math.max(0, qty) });
+      return qty > 0 && send({ op: 'item-add', name: formula.name, qty, desc: formula.desc, category: 'consumable' });
+    };
+    // Ataque or Usar spends one (Dano does not); with none made, they wait.
+    const spending = (buttons: HTMLElement, have: () => number, take: () => void): void => {
+      buttons.addEventListener('click', (event) => {
+        const button = (event.target as Element).closest('.actions-roll');
+        if (!button || !(button.classList.contains('is-attack') || button.classList.contains('is-use'))) return;
+        if (have() <= 0) {
+          event.stopPropagation();
+          event.preventDefault();
+          return;
+        }
+        take();
+      }, true);
+      if (have() <= 0) for (const button of buttons.querySelectorAll('.actions-roll.is-attack, .actions-roll.is-use')) button.setAttribute('aria-disabled', 'true');
+    };
+
+    // The versatile vial thrown as a bomb: its count is the vials'.
+    const vialEntry = [...alchemical.entries()].find(([name]) => /^frascos? versat/.test(name))?.[1];
+    if (vialEntry && vials) {
+      const buttons = sheetButtons(vialEntry.group, vialEntry.action);
+      spending(buttons, () => vials.max - vials.used, () => spend(vials, 1));
+      const controls = el('div', 'ab-alchemy-buttons');
+      controls.append(el('span', 'ab-qty-note', `${vials.max - vials.used} frascos`), buttons);
+      addRow(`alquimia|${vialEntry.action.name}`, vialEntry.action, vialEntry.group, controls);
+    }
+
+    for (const formula of formulas) {
+      const found = alchemical.get(base(formula.name));
+      const action: ActionEntry = found?.action ?? { name: formula.name, cost: '', rolls: [], prop: 'formula', extras: [], text: formula.desc };
+      const { qty } = qtyOf(formula.name);
+      const controls = el('div', 'ab-alchemy-buttons');
+      const make = el('div', 'ab-make');
+      make.append(
+        small('Rápida', `${formula.name}: Alquimia Rápida (gasta 1 frasco versátil)`, () => { if (spend(vials, 1)) setQty(formula, qty + 1); }, !!vials && vials.used < vials.max),
+        small('Avançada', `${formula.name}: Alquimia Avançada (gasta 1 das preparações)`, () => { if (spend(advanced, 1)) setQty(formula, qty + 1); }, !!advanced && advanced.used < advanced.max),
+      );
+      const count = el('div', 'ab-qty');
+      count.append(small('−', `${formula.name}: tirar 1`, () => setQty(formula, qty - 1), qty > 0), el('span', `ab-qty-value${qty === 0 ? ' is-none' : ''}`, `×${qty}`),
+        small('+', `${formula.name}: pôr 1`, () => setQty(formula, qty + 1)));
+      controls.append(make, count);
+      const buttons = found ? sheetButtons(found.group, found.action) : el('div', 'actions-rolls');
+      // An elixir or a tool with nothing to do on the map: Usar only spends one.
+      if (!buttons.querySelector('.is-attack, .is-use')) {
+        const use = el('button', 'actions-roll is-use', 'Usar');
+        use.type = 'button';
+        use.setAttribute('aria-label', `Usar ${formula.name} (gasta 1)`);
+        buttons.prepend(use);
+      }
+      spending(buttons, () => qty, () => setQty(formula, qty - 1));
+      controls.append(buttons);
+      addRow(`alquimia|${formula.name}`, action, found?.group ?? 'Itens', controls);
+    }
+  }
+
+  /**
    * Fork (the player's Habilidades page, as Atlas Online's and Pathbuilder's): a search (by name or also the words), a
    * filter by kind (the sheet's own, skill, basic, exploration, downtime) and by cost; then the sheet's groups and every
    * action a PF2e character can take (`pf2eActions.mts`). A line holds the name, the cost and the buttons; a click
@@ -285,9 +409,28 @@ export class ActionsView {
       return box;
     };
 
+    // Fork (the alchemist): the formula book first, each item with how many are made; its sheet entries move there.
+    const formulas = entry.play?.formulas ?? [];
+    const base = (text: string): string => plain(useBaseName(text));
+    const alchemical = new Map<string, { action: ActionEntry; group: string }>();
     for (const group of groups) {
-      const box = section(titles[group.title] ?? group.title);
       for (const action of group.entries) {
+        const name = base(action.name);
+        if (formulas.some((formula) => base(formula.name) === name) || /^frascos? versat/.test(name)) alchemical.set(name, { action, group: group.title });
+      }
+    }
+    if (entry.play && formulas.length > 0 && this.options.onEdit) {
+      const box = section('Alquimia');
+      box.classList.add('ab-alchemy');
+      this.alchemy(entry, entry.play, formulas, box, alchemical, base, (key, action, groupTitle, buttons) => addRow(box, key, action, groupTitle, buttons, 'class'),
+        (groupTitle, action) => this.actionButtons(entry, card, groupTitle, action, uses));
+    }
+
+    for (const group of groups) {
+      const entries = group.entries.filter((action) => !(formulas.length > 0 && this.options.onEdit && alchemical.has(base(action.name))));
+      if (entries.length === 0) continue;
+      const box = section(titles[group.title] ?? group.title);
+      for (const action of entries) {
         addRow(box, `${group.title}|${action.name}`, action, group.title, this.actionButtons(entry, card, group.title, action, uses), 'class');
       }
     }

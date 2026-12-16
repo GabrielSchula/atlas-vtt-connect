@@ -20,7 +20,8 @@ const noteDrafts = new Map<string, string>();
 /** Which sections the player folded or opened, kept while the page lives. */
 const sectionsOpen = new Map<string, boolean>();
 
-export function playContent(tokenId: string, play: PlayState, doc: Document, send: EditSender, tab: PlayTab = 'all'): HTMLElement {
+/** `uses: false` (fork, the side column of the player's pages): the counters are not shown (the alchemist's are kept on the Habilidades page). */
+export function playContent(tokenId: string, play: PlayState, doc: Document, send: EditSender, tab: PlayTab = 'all', options: { uses?: boolean } = {}): HTMLElement {
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] => {
     const element = doc.createElement(tag);
     if (className) element.className = className;
@@ -175,7 +176,7 @@ export function playContent(tokenId: string, play: PlayState, doc: Document, sen
   }
 
   // ── Usos (magias, foco, habilidades) ──
-  if (play.uses.length > 0 && (tab === 'all' || tab === 'combat')) {
+  if (play.uses.length > 0 && options.uses !== false && (tab === 'all' || tab === 'combat')) {
     const left = play.uses.reduce((sum, use) => sum + use.max - use.used, 0);
     const total = play.uses.reduce((sum, use) => sum + use.max, 0);
     const { box, body } = section('uses', 'Usos', `${left} de ${total} disponíveis`, true);
