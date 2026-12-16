@@ -53,6 +53,9 @@ export const PF2E_ACTIONS: readonly CatalogAction[] = [
   A({ id: 'delay', name: 'Adiar', en: 'Delay', kind: 'basic', cost: '◇', traits: [],
     head: { Acionamento: 'seu turno começa.' },
     text: 'Você espera para agir mais tarde. Saia da ordem de iniciativa; pode voltar quando qualquer outra criatura terminar o turno, e sua iniciativa passa a ser essa. Efeitos que acabam no início ou no fim do seu turno acontecem quando você Adia ou volta. Dano persistente e outros efeitos de início de turno acontecem antes de você Adiar.' }),
+  A({ id: 'direct-follower', name: 'Dirigir Seguidor', en: 'Direct Follower', kind: 'basic', cost: '◆', traits: ['concentração', 'auditivo'],
+    head: { Requisitos: 'você tem um seguidor (regras de seguidores).' },
+    text: 'Você dá uma ordem ao seu seguidor, que recebe 2 ações. A ação é auditiva ou visual, conforme o jeito de se comunicar. Sem essa ação no seu turno, o seguidor recebe só 1 ação, para Andar.' }),
   A({ id: 'dismiss', name: 'Dispensar', en: 'Dismiss', kind: 'basic', cost: '◆', traits: ['concentração'],
     text: 'Você encerra um efeito que pode ser dispensado, como uma magia sua com essa opção.' }),
   A({ id: 'drop-prone', name: 'Prostrar-se', en: 'Drop Prone', kind: 'basic', cost: '◆', traits: ['movimento'],
@@ -310,7 +313,7 @@ export const PF2E_ACTIONS: readonly CatalogAction[] = [
   A({ id: 'affix-talisman', name: 'Afixar Talismã', en: 'Affix a Talisman', kind: 'exploration', cost: '', traits: ['exploração', 'manuseio'],
     head: { Requisitos: 'você usa um kit de reparos.' },
     text: 'Em 10 minutos você prende um talismã num item (ou o remove). Um item só pode ter um talismã por vez.' }),
-  A({ id: 'invest-item', name: 'Investir um Item', en: 'Invest an Item', kind: 'exploration', cost: '', traits: ['manuseio'],
+  A({ id: 'invest-item', name: 'Investir um Item', en: 'Invest an Item', kind: 'basic', cost: '', traits: ['manuseio'],
     text: 'Nas preparações diárias, você investe sua energia num item com o traço investido que está vestindo, para usar os poderes dele. Você pode ter até 10 itens investidos.' }),
 ];
 
