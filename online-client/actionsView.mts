@@ -296,7 +296,12 @@ export class ActionsView {
       const buttons = sheetButtons(vialEntry.group, vialEntry.action);
       spending(buttons, () => vials.max - vials.used, () => spend(vials, 1));
       const controls = el('div', 'ab-alchemy-buttons');
-      controls.append(el('span', 'ab-qty-note', `${vials.max - vials.used} frascos`), buttons);
+      // The same columns as the formulas': nothing to make, the vials left where the quantity goes, the buttons.
+      const left = vials.max - vials.used;
+      const count = el('div', 'ab-qty');
+      count.append(el('span', `ab-qty-value${left === 0 ? ' is-none' : ''}`, `×${left}`));
+      count.setAttribute('aria-label', `${left} frascos versáteis`);
+      controls.append(el('div', 'ab-make'), count, buttons);
       addRow(`alquimia|${vialEntry.action.name}`, vialEntry.action, vialEntry.group, controls);
     }
 

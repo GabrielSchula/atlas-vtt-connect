@@ -1482,3 +1482,16 @@ button:disabled { opacity: 0.5; cursor: default; }
 .ab-qty-value { min-width: 2.4em; text-align: center; font: 700 15px var(--pp-serif); color: #f2e8d2; }
 .ab-qty-value.is-none { color: var(--pp-muted); }
 .ab-qty-note { font: italic 13px var(--pp-serif); color: var(--pp-muted); }
+
+/* Fork: the Alquimia block in columns, every line alike: Rápida/Avançada · − ×N + · the item's own buttons. */
+.ab-alchemy .ab-alchemy-buttons { display: grid; grid-template-columns: 172px 116px 176px; align-items: center; justify-content: end; gap: 10px; }
+.ab-alchemy .ab-make { justify-content: flex-end; }
+.ab-alchemy .ab-make .ab-step { flex: 1 1 0; }
+.ab-alchemy .ab-qty { justify-content: center; }
+.ab-alchemy .ab-alchemy-buttons > .actions-rolls { justify-content: flex-start; flex-wrap: nowrap; padding-right: 0; }
+.ab-alchemy .ab-alchemy-buttons > .actions-rolls .actions-roll { white-space: nowrap; }
+.ab-alchemy .ab-line > .ab-buttons { flex: 0 0 auto; }
+@media (max-width: 860px) {
+  .ab-alchemy .ab-alchemy-buttons { grid-template-columns: 1fr auto; justify-content: stretch; }
+  .ab-alchemy .ab-alchemy-buttons > .actions-rolls { grid-column: 1 / -1; }
+}
