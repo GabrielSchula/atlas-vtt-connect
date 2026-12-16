@@ -7,6 +7,9 @@
  */
 
 export type CatalogKind = 'basic' | 'skill' | 'exploration' | 'downtime';
+/** caster: casts spells; focus: has Focus Points; fly, burrow: such a Speed; shield: carries a shield; follower: has a follower. */
+/** learner: casts spells by a class that learns them (not innate spells only). */
+export type CatalogNeed = 'caster' | 'learner' | 'focus' | 'fly' | 'burrow' | 'shield' | 'follower';
 /** '◇' free, '⟲' reaction, '◆'…'◆◆◆' actions, '' an activity (minutes or more). */
 export type CatalogCost = '◇' | '⟲' | '◆' | '◆◆' | '◆◆◆' | '';
 
@@ -22,6 +25,8 @@ export interface CatalogAction {
   skills?: string[];
   /** Only for a character trained in the skill. */
   trained?: true;
+  /** What the character must have (`CatalogNeed`): without it the action is not shown. */
+  needs?: CatalogNeed;
   /** Requisitos / Acionamento / Custo / Frequência…: written first, each its own line. */
   head?: Partial<Record<'Requisitos' | 'Acionamento' | 'Custo' | 'Frequência' | 'Alcance', string>>;
   text: string;
@@ -36,16 +41,16 @@ export const PF2E_ACTIONS: readonly CatalogAction[] = [
     head: { Acionamento: 'um aliado está prestes a usar uma ação que exige um teste de perícia ou uma jogada de ataque.', Requisitos: 'o aliado está disposto a receber sua ajuda, e você se preparou usando uma ação no seu turno.' },
     text: 'Você tenta ajudar o aliado. O Mestre define a CD (normalmente 15). Faça o teste indicado pelo Mestre.',
     degrees: { 'Sucesso Crítico': 'o aliado recebe +2 de circunstância no teste (+3 se você for mestre, +4 se lendário na perícia).', Sucesso: 'o aliado recebe +1 de circunstância no teste.', 'Falha Crítica': 'o aliado sofre −1 de circunstância no teste.' } }),
-  A({ id: 'arrest-fall', name: 'Atenuar Queda', en: 'Arrest a Fall', kind: 'basic', cost: '⟲', traits: [],
+  A({ id: 'arrest-fall', needs: 'fly', name: 'Atenuar Queda', en: 'Arrest a Fall', kind: 'basic', cost: '⟲', traits: [],
     head: { Acionamento: 'você cai.', Requisitos: 'você tem Velocidade de voo.' },
     text: 'Faça um teste de Acrobatismo para diminuir a queda. A CD costuma ser 15, maior em ar turbulento.',
     degrees: { Sucesso: 'você cai devagar e não sofre dano da queda.' }, skills: ['Acrobatismo'] }),
   A({ id: 'avert-gaze', name: 'Desviar Olhar', en: 'Avert Gaze', kind: 'basic', cost: '◆', traits: [],
     text: 'Você evita olhar diretamente para o perigo. Até o início do seu próximo turno, recebe +2 de circunstância nos salvamentos contra efeitos visuais que dependem de você olhar para a fonte.' }),
-  A({ id: 'burrow', name: 'Escavar', en: 'Burrow', kind: 'basic', cost: '◆', traits: ['movimento'],
+  A({ id: 'burrow', needs: 'burrow', name: 'Escavar', en: 'Burrow', kind: 'basic', cost: '◆', traits: ['movimento'],
     head: { Requisitos: 'você tem Velocidade de escavação.' },
     text: 'Você cava através de terra, areia ou material solto até a sua Velocidade de escavação. Não atravessa rocha ou material mais denso, a menos que uma habilidade permita.' }),
-  A({ id: 'cast-spell', name: 'Conjurar uma Magia', en: 'Cast a Spell', kind: 'basic', cost: '', traits: [],
+  A({ id: 'cast-spell', needs: 'caster', name: 'Conjurar uma Magia', en: 'Cast a Spell', kind: 'basic', cost: '', traits: [],
     text: 'Você conjura uma magia que conhece ou preparou. As ações gastas e os traços vêm da própria magia (normalmente concentração e manuseio). Uma ação de manuseio pode provocar reações.' }),
   A({ id: 'crawl', name: 'Rastejar', en: 'Crawl', kind: 'basic', cost: '◆', traits: ['movimento'],
     head: { Requisitos: 'você está caído e tem Velocidade de pelo menos 10 ft.' },
@@ -53,7 +58,7 @@ export const PF2E_ACTIONS: readonly CatalogAction[] = [
   A({ id: 'delay', name: 'Adiar', en: 'Delay', kind: 'basic', cost: '◇', traits: [],
     head: { Acionamento: 'seu turno começa.' },
     text: 'Você espera para agir mais tarde. Saia da ordem de iniciativa; pode voltar quando qualquer outra criatura terminar o turno, e sua iniciativa passa a ser essa. Efeitos que acabam no início ou no fim do seu turno acontecem quando você Adia ou volta. Dano persistente e outros efeitos de início de turno acontecem antes de você Adiar.' }),
-  A({ id: 'direct-follower', name: 'Dirigir Seguidor', en: 'Direct Follower', kind: 'basic', cost: '◆', traits: ['concentração', 'auditivo'],
+  A({ id: 'direct-follower', needs: 'follower', name: 'Dirigir Seguidor', en: 'Direct Follower', kind: 'basic', cost: '◆', traits: ['concentração', 'auditivo'],
     head: { Requisitos: 'você tem um seguidor (regras de seguidores).' },
     text: 'Você dá uma ordem ao seu seguidor, que recebe 2 ações. A ação é auditiva ou visual, conforme o jeito de se comunicar. Sem essa ação no seu turno, o seguidor recebe só 1 ação, para Andar.' }),
   A({ id: 'dismiss', name: 'Dispensar', en: 'Dismiss', kind: 'basic', cost: '◆', traits: ['concentração'],
@@ -63,7 +68,7 @@ export const PF2E_ACTIONS: readonly CatalogAction[] = [
   A({ id: 'escape', name: 'Escapar', en: 'Escape', kind: 'basic', cost: '◆', traits: ['ataque'],
     text: 'Você tenta se soltar de algo que o agarra, imobiliza ou contém. Faça um teste com seu modificador de ataque desarmado, Acrobatismo ou Atletismo contra a CD do efeito (para uma criatura, normalmente a CD de Atletismo dela).',
     degrees: { 'Sucesso Crítico': 'você se solta e pode Andar até 5 ft.', Sucesso: 'você se solta.', 'Falha Crítica': 'você não pode tentar Escapar de novo até o seu próximo turno.' }, skills: ['Acrobatismo', 'Atletismo'] }),
-  A({ id: 'fly', name: 'Voar', en: 'Fly', kind: 'basic', cost: '◆', traits: ['movimento'],
+  A({ id: 'fly', needs: 'fly', name: 'Voar', en: 'Fly', kind: 'basic', cost: '◆', traits: ['movimento'],
     head: { Requisitos: 'você tem Velocidade de voo.' },
     text: 'Você voa até a sua Velocidade de voo. Subir na vertical conta como terreno difícil; descer 10 ft custa só 5 ft de movimento. Se terminar o turno no ar sem ter usado Voar nesse turno, você cai.' }),
   A({ id: 'grab-edge', name: 'Segurar Beirada', en: 'Grab an Edge', kind: 'basic', cost: '⟲', traits: ['manuseio'],
@@ -80,7 +85,7 @@ export const PF2E_ACTIONS: readonly CatalogAction[] = [
   A({ id: 'point-out', name: 'Apontar', en: 'Point Out', kind: 'basic', cost: '◆', traits: ['auditivo', 'manuseio', 'visual'],
     head: { Requisitos: 'uma criatura está não detectada por um ou mais aliados, mas não por você.' },
     text: 'Você indica onde ela está. Para os aliados que veem ou ouvem você, a criatura passa a estar escondida em vez de não detectada.' }),
-  A({ id: 'raise-shield', name: 'Erguer Escudo', en: 'Raise a Shield', kind: 'basic', cost: '◆', traits: [],
+  A({ id: 'raise-shield', needs: 'shield', name: 'Erguer Escudo', en: 'Raise a Shield', kind: 'basic', cost: '◆', traits: [],
     head: { Requisitos: 'você empunha um escudo.' },
     text: 'Você posiciona o escudo e recebe o bônus de circunstância na CA dele até o início do seu próximo turno. Com o escudo erguido, você pode usar Bloquear com Escudo, se tiver essa reação.' }),
   A({ id: 'ready', name: 'Preparar', en: 'Ready', kind: 'basic', cost: '◆◆', traits: ['concentração'],
@@ -121,7 +126,7 @@ export const PF2E_ACTIONS: readonly CatalogAction[] = [
   A({ id: 'squeeze', name: 'Espremer-se', en: 'Squeeze', kind: 'skill', cost: '', traits: ['exploração', 'movimento'], skills: ['Acrobatismo'], trained: true,
     text: 'Você se espreme por um espaço apertado, quase pequeno demais para você, a 1 ft por minuto (5 ft por minuto num sucesso crítico).',
     degrees: { 'Sucesso Crítico': 'você passa a 5 ft por minuto.', Sucesso: 'você passa a 1 ft por minuto.', 'Falha Crítica': 'você fica preso; pode tentar de novo, mas precisa de um sucesso para se soltar.' } }),
-  A({ id: 'maneuver-flight', name: 'Manobrar em Voo', en: 'Maneuver in Flight', kind: 'skill', cost: '◆', traits: ['movimento'], skills: ['Acrobatismo'], trained: true,
+  A({ id: 'maneuver-flight', needs: 'fly', name: 'Manobrar em Voo', en: 'Maneuver in Flight', kind: 'skill', cost: '◆', traits: ['movimento'], skills: ['Acrobatismo'], trained: true,
     head: { Requisitos: 'você tem Velocidade de voo.' },
     text: 'Você faz uma manobra difícil no ar (curva fechada, voar contra o vento, pairar no meio de rajadas). Teste de Acrobatismo contra a CD do Mestre.',
     degrees: { Sucesso: 'você faz a manobra.', Falha: 'a manobra não dá certo.', 'Falha Crítica': 'algo dá muito errado, como você cair ou ser jogado longe.' } }),
@@ -270,7 +275,7 @@ export const PF2E_ACTIONS: readonly CatalogAction[] = [
   A({ id: 'track', name: 'Rastrear', en: 'Track', kind: 'skill', cost: '', traits: ['concentração', 'exploração', 'movimento'], skills: ['Sobrevivência'], trained: true,
     text: 'Você segue rastros a metade da Velocidade. Teste de Sobrevivência contra a CD dos rastros, a cada hora ou quando o rastro muda.',
     degrees: { Sucesso: 'você encontra o rastro ou continua nele.', Falha: 'você perde o rastro por 1 hora.', 'Falha Crítica': 'você perde o rastro por 24 horas.' } }),
-  A({ id: 'learn-spell', name: 'Aprender Magia', en: 'Learn a Spell', kind: 'skill', cost: '', traits: ['concentração', 'exploração'], skills: ['Arcanismo', 'Natureza', 'Ocultismo', 'Religião'], trained: true,
+  A({ id: 'learn-spell', needs: 'learner', name: 'Aprender Magia', en: 'Learn a Spell', kind: 'skill', cost: '', traits: ['concentração', 'exploração'], skills: ['Arcanismo', 'Natureza', 'Ocultismo', 'Religião'], trained: true,
     head: { Requisitos: 'você conjura magias da tradição certa e tem a magia escrita ou ensinada.' },
     text: 'Você estuda por 1 hora por grau da magia e gasta material. Teste da perícia da tradição contra a CD da magia.',
     degrees: { 'Sucesso Crítico': 'você aprende e gasta metade do material.', Sucesso: 'você aprende a magia.', Falha: 'você não aprende, mas pode tentar de novo no próximo nível.', 'Falha Crítica': 'como falha, e perde metade do material.' } }),
@@ -280,7 +285,7 @@ export const PF2E_ACTIONS: readonly CatalogAction[] = [
   A({ id: 'identify-magic', name: 'Identificar Magia', en: 'Identify Magic', kind: 'skill', cost: '', traits: ['concentração', 'exploração', 'secreto'], skills: ['Arcanismo', 'Natureza', 'Ocultismo', 'Religião'], trained: true,
     text: 'Em 10 minutos você identifica um item, efeito ou local mágico. O Mestre rola em segredo; tradições diferentes da sua dão −2 (ou −5).',
     degrees: { 'Sucesso Crítico': 'você descobre tudo e algo a mais.', Sucesso: 'você descobre o que é e o que faz.', Falha: 'você não descobre; precisa esperar um dia para tentar de novo.', 'Falha Crítica': 'você identifica errado.' } }),
-  A({ id: 'borrow-arcane-spell', name: 'Emprestar Magia Arcana', en: 'Borrow an Arcane Spell', kind: 'skill', cost: '', traits: ['concentração', 'exploração'], skills: ['Arcanismo'], trained: true,
+  A({ id: 'borrow-arcane-spell', needs: 'learner', name: 'Emprestar Magia Arcana', en: 'Borrow an Arcane Spell', kind: 'skill', cost: '', traits: ['concentração', 'exploração'], skills: ['Arcanismo'], trained: true,
     head: { Requisitos: 'você prepara magias arcanas de um livro ou grimório.' },
     text: 'Você prepara uma magia de um grimório de outra pessoa nas suas preparações diárias. Teste de Arcanismo contra a CD da magia.',
     degrees: { Sucesso: 'você prepara a magia.', Falha: 'você não prepara e o espaço fica livre para outra magia; não pode tentar de novo até o próximo nível.' } }),
@@ -290,7 +295,7 @@ export const PF2E_ACTIONS: readonly CatalogAction[] = [
     text: 'Você viaja a metade da Velocidade tentando não ser visto. Rola Furtividade como iniciativa se um combate começar, e pode começar escondido ou não detectado.' }),
   A({ id: 'defend', name: 'Defender', en: 'Defend', kind: 'exploration', cost: '', traits: ['exploração'],
     text: 'Você viaja a metade da Velocidade com o escudo erguido. Se um combate começar, você começa com o escudo erguido.' }),
-  A({ id: 'detect-magic', name: 'Detectar Magia', en: 'Detect Magic', kind: 'exploration', cost: '', traits: ['concentração', 'exploração'],
+  A({ id: 'detect-magic', needs: 'caster', name: 'Detectar Magia', en: 'Detect Magic', kind: 'exploration', cost: '', traits: ['concentração', 'exploração'],
     head: { Requisitos: 'você pode conjurar o truque detectar magia.' },
     text: 'Você conjura detectar magia de tempos em tempos enquanto viaja a metade da Velocidade (ou menos), percebendo auras mágicas pelo caminho.' }),
   A({ id: 'follow-expert', name: 'Seguir Especialista', en: 'Follow the Expert', kind: 'exploration', cost: '', traits: ['auditivo', 'concentração', 'exploração', 'visual'],
@@ -299,10 +304,10 @@ export const PF2E_ACTIONS: readonly CatalogAction[] = [
     text: 'Você viaja ao dobro da Velocidade de viagem por até um número de minutos igual a 10 × seu modificador de Constituição (mínimo 10). Um grupo trota pelo tempo do mais fraco.' }),
   A({ id: 'investigate', name: 'Investigar', en: 'Investigate', kind: 'exploration', cost: '', traits: ['concentração', 'exploração'],
     text: 'Você viaja a metade da Velocidade examinando o ambiente. O Mestre faz testes de Recordar Conhecimento secretos para você notar pistas.' }),
-  A({ id: 'refocus', name: 'Refocar', en: 'Refocus', kind: 'exploration', cost: '', traits: ['concentração', 'exploração'],
+  A({ id: 'refocus', needs: 'focus', name: 'Refocar', en: 'Refocus', kind: 'exploration', cost: '', traits: ['concentração', 'exploração'],
     head: { Requisitos: 'você tem reserva de foco e gastou pelo menos 1 Ponto de Foco desde o último descanso.' },
     text: 'Em 10 minutos você recupera 1 Ponto de Foco.' }),
-  A({ id: 'repeat-spell', name: 'Repetir Magia', en: 'Repeat a Spell', kind: 'exploration', cost: '', traits: ['concentração', 'exploração'],
+  A({ id: 'repeat-spell', needs: 'caster', name: 'Repetir Magia', en: 'Repeat a Spell', kind: 'exploration', cost: '', traits: ['concentração', 'exploração'],
     text: 'Você conjura repetidamente um truque de 2 ações ou menos enquanto viaja a metade da Velocidade (como luz). Não serve para truques que causem dano.' }),
   A({ id: 'scout', name: 'Patrulhar', en: 'Scout', kind: 'exploration', cost: '', traits: ['concentração', 'exploração'],
     text: 'Você viaja a metade da Velocidade observando à frente e atrás. Se um combate começar, todos do grupo recebem +1 de circunstância na iniciativa.' }),

@@ -17,7 +17,7 @@ import { useBaseName } from '../packages/atlas-host/src/sheets/uses';
 import { advantageSide, mayHaveAdvantage } from './sheetView.mts';
 import { actionIcon } from './actionIcons.mts';
 import { bookBlock } from './bookBlock.mts';
-import { PF2E_ACTIONS, catalogKind, catalogText, type CatalogKind } from './pf2eActions.mts';
+import { PF2E_ACTIONS, catalogKind, catalogText, type CatalogKind, type CatalogNeed } from './pf2eActions.mts';
 import { profileRoll } from './profileView.mts';
 
 export interface ActionsViewOptions {
@@ -447,9 +447,30 @@ export class ActionsView {
     for (const kind of ['basic', 'skill', 'exploration', 'downtime'] as const) boxes.set(kind, section(sectionTitles[kind]));
     const kindTitle = (cost: string): string => (cost === '⟲' ? 'Reações' : cost === '◇' ? 'Ação livre' : cost === '' ? 'Atividade' : 'Ações');
     const sorted = [...PF2E_ACTIONS].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+    // Only what the character can use, where the sheet tells (a PF2e sheet): what it needs, and for an action only for
+    // the trained, the skills it is trained in. A sheet that tells nothing shows them all.
+    const play = entry.play;
+    const has: Record<CatalogNeed, boolean> = {
+      caster: profile?.spellDc !== undefined || profile?.spellAttack !== undefined,
+      // A class that learns spells (an innate spell, as the Wellspring gnome's, learns none).
+      learner: (profile?.spellDc !== undefined || profile?.spellAttack !== undefined)
+        && /\b(mag[oa]|wizard|clerig[oa]|cleric|druida|druid|bard[oa]?|feiticeir[oa]|sorcerer|brux[oa]|witch|oraculo|oracle|magus|invocador|summoner|psiquic[oa]|psychic|animista|animist)\b/
+          .test(plain((profile?.lines ?? []).flat().join(' '))),
+      focus: play?.uses.some((use) => /^pontos? de foco/.test(plain(use.name))) ?? false,
+      fly: /\b(voo|voar|fly)\b/.test(plain(profile?.speed ?? '')),
+      burrow: /\b(escava\w*|burrow)\b/.test(plain(profile?.speed ?? '')),
+      shield: play?.items.some((item) => /\b(escudo|broquel|shield|buckler)\b/.test(plain(item.name))) ?? false,
+      follower: false,
+    };
+    const trainedIn = (label: string): boolean => {
+      const rank = profile?.skills.find((skill) => plain(skill.label) === plain(label))?.rank;
+      return rank === undefined || rank !== 'U';
+    };
     for (const action of sorted) {
+      if (profile && action.needs && !has[action.needs]) continue;
       const kind = catalogKind(action);
-      const skills = skillsOf(action.skills ?? []);
+      const skills = skillsOf(action.skills ?? []).filter((skill) => !(profile && action.trained && !trainedIn(skill.label)));
+      if (profile && action.trained && (action.skills?.length ?? 0) > 0 && skills.length === 0) continue;
       const trained = action.trained && skills.length > 0 ? `Só para quem é treinado em ${skills.map((skill) => skill.label).join(' ou ')}. ` : '';
       const asEntry: ActionEntry = {
         name: action.name, cost: action.cost, rolls: [], prop: 'catalog',

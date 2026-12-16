@@ -296,3 +296,23 @@ describe('the alchemist\'s Alquimia block', () => {
     expect(edits).toEqual([{ op: 'item-add', name: 'Antídoto (menor)', qty: 1, desc: 'Elixir.', category: 'consumable' }]);
   });
 });
+
+describe('only the actions the character can use', () => {
+  it('leaves out what the sheet shows the character lacks, and the skills it is not trained in', () => {
+    const fm = { level: 1, class: 'Alquimista (Cirurgião)', speed: '25 ft', stats: [0, 2, 1, 4, 1, 1], skillsaves: { Atletismo: 3, Arcanismo: 4, Natureza: 4, Ladroagem: 2, Acrobatismo: 5 } };
+    const play = readPlayState(fm, { current: 15, max: 15 });
+    const button = document.createElement('button');
+    const menu = document.createElement('div');
+    document.body.append(button, menu);
+    const view = new ActionsView({ button, menu, page: true, onRoll: () => true });
+    const rolls = ['Arcanismo', 'Natureza'].map((label) => ({ formula: '1d20+4', text: '+4', label }));
+    view.receive([{ tokenId: 't1', name: 'Jeferson', resources: [], sheet: null, play, card: { html: '<div></div>', rolls } } as never]);
+    view.show(true);
+    const names = new Set([...menu.querySelectorAll('.ab-name')].map((name) => name.textContent));
+    for (const gone of ['Aprender Magia', 'Conjurar uma Magia', 'Voar', 'Escavar', 'Erguer Escudo', 'Dirigir Seguidor', 'Refocar', 'Abrir Fechadura', 'Manobrar em Voo']) expect(names.has(gone)).toBe(false);
+    for (const kept of ['Andar', 'Desarmar', 'Recordar Conhecimento', 'Montar', 'Identificar Magia']) expect(names.has(kept)).toBe(true);
+    // Identificar Magia: only the skills trained (Natureza), not Arcanismo (untrained).
+    const identify = [...menu.querySelectorAll<HTMLElement>('.ab-row')].find((row) => row.querySelector('.ab-name')?.textContent === 'Identificar Magia')!;
+    expect([...identify.querySelectorAll('.actions-roll')].map((roll) => roll.textContent?.split(' ')[0])).toEqual(['Natureza']);
+  });
+});
