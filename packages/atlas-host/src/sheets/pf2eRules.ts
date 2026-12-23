@@ -179,6 +179,24 @@ export const SAVE_RULES: Readonly<Record<string, SaveRule>> = {
     save: 'will', basic: false,
     notes: { 1: 'Gasta a 1ª ação do próximo turno obedecendo.', 0: 'Gasta todas as ações do próximo turno obedecendo.' },
   },
+  // Teperion (magus): Pasmar, Medo e Confundir, do Livro do Jogador e do Divine Mysteries (Confundir).
+  pasmar: { save: 'will', basic: true, damage: '1d6', conditions: { 0: [{ slug: 'stunned', value: 1, label: 'Atordoado 1' }] } },
+  medo: {
+    save: 'will', basic: false,
+    conditions: {
+      2: [{ slug: 'frightened', value: 1, label: 'Assustado 1' }],
+      1: [{ slug: 'frightened', value: 2, label: 'Assustado 2' }],
+      0: [{ slug: 'frightened', value: 3, label: 'Assustado 3' }, { slug: 'fleeing', label: 'Fugindo (1 rodada)' }],
+    },
+  },
+  confundir: {
+    save: 'will', basic: false,
+    conditions: {
+      2: [{ slug: 'clumsy', value: 1, label: 'Desajeitado 1 (1 rodada)' }, { slug: 'stupefied', value: 1, label: 'Estupefato 1 (1 rodada)' }],
+      1: [{ slug: 'clumsy', value: 2, label: 'Desajeitado 2 (1 rodada)' }, { slug: 'stupefied', value: 2, label: 'Estupefato 2 (1 rodada)' }],
+      0: [{ slug: 'clumsy', value: 3, label: 'Desajeitado 3 (1 rodada)' }, { slug: 'stupefied', value: 3, label: 'Estupefato 3 (1 rodada)' }, { slug: 'confused', label: 'Confuso (1 rodada)' }],
+    },
+  },
   cativar: {
     save: 'will', basic: false,
     notes: { 1: 'Atitude Amistosa com o conjurador (Prestativa se já era Amistosa) por 1 hora.', 0: 'Atitude Prestativa com o conjurador por 1 hora.' },
@@ -255,6 +273,11 @@ export interface AttackRule { damage: string; notes?: Partial<Record<Degree, str
 
 export const ATTACK_RULES: Readonly<Record<string, AttackRule>> = {
   'raio de gelo': { damage: '2d4', notes: { 3: '−10 ft de status nas Velocidades por 1 rodada.' } },
+  // Teperion (magus). Ignição corpo a corpo (alvo adjacente) usa d6: a ficha avisa; aqui vale a versão à distância.
+  'garra retalhadora': { damage: '2d6', notes: { 3: '2 de dano persistente de sangramento.' } },
+  ignicao: { damage: '2d4', notes: { 3: '1d4 de dano persistente de fogo.' } },
+  'projetil telecinetico': { damage: '2d6' },
+  'esfera de trovao do horizonte': { damage: '3d6', notes: { 3: 'Ofuscado por 1 rodada.' } },
 };
 
 /** Healing: restores hit points to the living; harms the undead, with a basic save. */

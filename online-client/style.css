@@ -1495,3 +1495,11 @@ button:disabled { opacity: 0.5; cursor: default; }
   .ab-alchemy .ab-alchemy-buttons { grid-template-columns: 1fr auto; justify-content: stretch; }
   .ab-alchemy .ab-alchemy-buttons > .actions-rolls { grid-column: 1 / -1; }
 }
+
+/* Fork: a prepared caster's Magias block (Habilidades): the day's spells (×N left · buttons) or the spellbook to prepare. */
+.ab-spell-tabs { margin: 0 0 10px; }
+.ab-spell-rank { margin: 14px 0 4px; font: 700 12px var(--pp-serif); letter-spacing: 0.08em; text-transform: uppercase; color: var(--pp-gold, #c9a86a); border-bottom: 1px solid var(--pp-line); padding: 0 0 3px 12px; }
+.ab-spells .ab-alchemy-buttons { grid-template-columns: 96px 220px; }
+.ab-spells.is-book .ab-alchemy-buttons { grid-template-columns: 150px; }
+.ab-spells.is-book .ab-step[aria-pressed="true"] { border-color: var(--pp-gold, #c9a86a); color: #f2e8d2; background: rgba(201, 168, 106, 0.16); }
+.ab-spell-note { font: italic 13px var(--pp-serif); color: var(--pp-muted); text-align: center; }

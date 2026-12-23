@@ -316,3 +316,75 @@ describe('only the actions the character can use', () => {
     expect([...identify.querySelectorAll('.actions-roll')].map((roll) => roll.textContent?.split(' ')[0])).toEqual(['Natureza']);
   });
 });
+
+describe('a prepared caster\'s spellbook', () => {
+  const fm = () => ({
+    spelldc: 16, spellattack: 6, level: 1,
+    usos: [{ name: 'Ponto de foco', max: 1, used: 0 }],
+    grimorio: [
+      { name: 'Pasmar', circulo: 'truque', preparada: 1 },
+      { name: 'Ficção', circulo: 'truque', preparada: 0 },
+      { name: 'Medo', circulo: 1, preparada: 0, usada: 0 },
+      { name: 'Esfera de Trovão do Horizonte', circulo: 1, preparada: 1, usada: 1 },
+      { name: 'Golpe Trovejante', circulo: 'foco' },
+    ],
+    espacos: [1, 1],
+    descanso: 1,
+  });
+
+  it('sends the book and the slots, and a rest gives back the slots but keeps what is prepared', () => {
+    const play = readPlayState(fm(), { current: 5, max: 16 });
+    expect(play.spells).toEqual([
+      { name: 'Pasmar', rank: 0, prep: 1, used: 0 }, { name: 'Ficção', rank: 0, prep: 0, used: 0 },
+      { name: 'Medo', rank: 1, prep: 0, used: 0 }, { name: 'Esfera de Trovão do Horizonte', rank: 1, prep: 1, used: 1 },
+      { name: 'Golpe Trovejante', rank: 1, focus: true, prep: 1, used: 0 },
+    ]);
+    expect(play.slots).toEqual([1, 1]);
+    expect(isPlayState(play)).toBe(true);
+    const copy = fm();
+    applySheetEdit(copy, { op: 'rest' }, { current: 5, max: 16 });
+    expect(copy.grimorio[3]).toMatchObject({ preparada: 1, usada: 0 });
+  });
+
+  it('prepares no more than the day\'s slots of a rank, and casts no more than were prepared', () => {
+    const copy = fm();
+    expect(applySheetEdit(copy, { op: 'spell-prep', index: 2, name: 'Medo', prep: 1 }, null)).toBe(false);
+    expect(applySheetEdit(copy, { op: 'spell-prep', index: 1, name: 'Ficção', prep: 1 }, null)).toBe(false);
+    expect(applySheetEdit(copy, { op: 'spell-prep', index: 3, name: 'Esfera de Trovão do Horizonte', prep: 0 }, null)).toBeNull();
+    expect(copy.grimorio[3]).toMatchObject({ preparada: 0, usada: 0 });
+    expect(applySheetEdit(copy, { op: 'spell-prep', index: 2, name: 'Medo', prep: 1 }, null)).toBeNull();
+    expect(applySheetEdit(copy, { op: 'spell-use', index: 2, name: 'Medo', used: 2 }, null)).toBe(false);
+    expect(applySheetEdit(copy, { op: 'spell-use', index: 2, name: 'Medo', used: 1 }, null)).toBeNull();
+    expect(applySheetEdit(copy, { op: 'spell-use', index: 0, name: 'Pasmar', used: 1 }, null)).toBe(false);
+    expect(applySheetEdit(copy, { op: 'spell-prep', index: 4, name: 'Golpe Trovejante', prep: 0 }, null)).toBe(false);
+    expect(applySheetEdit(copy, { op: 'spell-prep', index: 2, name: 'Comando', prep: 0 }, null)).toBe(false);
+    expect(isSheetEdit({ op: 'spell-prep', index: 0, name: 'Pasmar', prep: 21 })).toBe(false);
+    expect(isSheetEdit({ op: 'spell-use', index: 3, name: 'Medo', used: 1 })).toBe(true);
+  });
+
+  it('shows the day\'s spells, Conjurar spending a slot or a Focus Point, and the book to prepare from', () => {
+    const play = readPlayState(fm(), { current: 5, max: 16 });
+    const button = document.createElement('button');
+    const menu = document.createElement('div');
+    document.body.append(button, menu);
+    const edits: unknown[] = [];
+    const view = new ActionsView({ button, menu, page: true, onRoll: () => true, onEdit: (_id, edit) => { edits.push(edit); return true; } });
+    view.receive([{ tokenId: 't1', name: 'Teperion', resources: [], sheet: null, play, card: { html: '<div></div>', rolls: [] } } as never]);
+    view.show(true);
+    const names = (): string[] => [...menu.querySelectorAll('.ab-spells .ab-name')].map((name) => name.textContent ?? '');
+    expect(names()).toEqual(['Pasmar', 'Esfera de Trovão do Horizonte', 'Golpe Trovejante']);
+    const row = (name: string): HTMLElement => [...menu.querySelectorAll<HTMLElement>('.ab-spells .ab-row')].find((each) => each.querySelector('.ab-name')?.textContent === name)!;
+    // The sphere's one slot is spent: Conjurar waits; the focus spell spends the Focus Point.
+    row('Esfera de Trovão do Horizonte').querySelector<HTMLButtonElement>('.actions-roll.is-use')!.click();
+    expect(edits).toEqual([]);
+    row('Golpe Trovejante').querySelector<HTMLButtonElement>('.actions-roll.is-use')!.click();
+    expect(edits).toEqual([{ op: 'use', index: 0, name: 'Ponto de foco', used: 1 }]);
+    // The book: every spell; the cantrips' one slot is full, so Ficção waits; Medo has no slot left either.
+    edits.length = 0;
+    [...menu.querySelectorAll<HTMLButtonElement>('.ab-spell-tabs .ab-chip')][1]!.click();
+    expect(names()).toEqual(['Pasmar', 'Ficção', 'Medo', 'Esfera de Trovão do Horizonte', 'Golpe Trovejante']);
+    row('Ficção').querySelector<HTMLButtonElement>('.ab-step')!.click();
+    row('Pasmar').querySelector<HTMLButtonElement>('.ab-step')!.click();
+    expect(edits).toEqual([{ op: 'spell-prep', index: 0, name: 'Pasmar', prep: 0 }]);
+  });
+});

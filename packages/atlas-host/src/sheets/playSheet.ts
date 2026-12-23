@@ -26,6 +26,9 @@ export const PLAY_LIMITS = {
   maxQty: 9999,
   /** Fork (the alchemist's formula book): formulas sent at most. */
   formulas: 40,
+  /** Fork (the prepared caster's spellbook): spells sent at most, and how many of one rank a day may hold. */
+  spells: 120,
+  slotsPerRank: 20,
   maxCoins: 9_999_999,
   maxHp: 99_999,
   /** Edits a player may ask for per second. */
@@ -48,6 +51,20 @@ export interface PlayUse {
 export interface PlayFormula {
   name: string;
   desc: string;
+}
+
+/**
+ * Fork (a prepared caster, as the magus or the wizard): a spell of the spellbook (frontmatter `grimorio`
+ * [{ name, circulo, preparada, usada }]). `rank` 0 is a cantrip; a focus spell (`circulo: foco`) is always at hand and
+ * spends a Focus Point. `prep` is how many of the day's slots of its rank hold it (a cantrip: 0 or 1); `used` how many
+ * of them were cast. Its words are the sheet's entry of that name (`magic`).
+ */
+export interface PlaySpell {
+  name: string;
+  rank: number;
+  focus?: true;
+  prep: number;
+  used: number;
 }
 
 export interface PlayItem {
@@ -178,6 +195,9 @@ export interface PlayState {
   profile?: PlayProfile;
   /** Fork (the alchemist): the formula book; absent from an older GM or a sheet with none. */
   formulas?: PlayFormula[];
+  /** Fork (a prepared caster): the spellbook and the day's slots by rank (`espacos`, index 0 the cantrips). */
+  spells?: PlaySpell[];
+  slots?: number[];
   notes: string;
 }
 
@@ -200,7 +220,10 @@ export type SheetEdit =
   /** Fork (the notebook): a new note, with an id the page made; writes it again; throws it away. */
   | { op: 'note-add'; id: string; title: string; text: string }
   | { op: 'note-edit'; id: string; title: string; text: string }
-  | { op: 'note-remove'; id: string };
+  | { op: 'note-remove'; id: string }
+  /** Fork (a prepared caster): how many of the day's slots hold a spell of the book; how many of them were cast. */
+  | { op: 'spell-prep'; index: number; name: string; prep: number }
+  | { op: 'spell-use'; index: number; name: string; used: number };
 
 type Rec = Record<string, unknown>;
 const isObject = (value: unknown): value is Rec => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -226,6 +249,38 @@ export function tokenHp(token: unknown): { current: number; max: number } | null
   const hp = resources && isObject(resources.hp) ? resources.hp : isObject(token.hp) ? token.hp : null;
   if (!hp || typeof hp.current !== 'number' || typeof hp.max !== 'number' || !Number.isFinite(hp.current) || !Number.isFinite(hp.max)) return null;
   return { current: hp.current, max: hp.max };
+}
+
+/** A spellbook entry's rank: a number, `truque` (0) or `foco` (a focus spell); null when it is neither. */
+function spellRank(value: unknown): { rank: number; focus?: true } | null {
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 10) return { rank: value };
+  const text = clean(value, 20).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (/^(truque|cantrip)/.test(text)) return { rank: 0 };
+  if (/^(foco|focus)/.test(text)) return { rank: 1, focus: true };
+  const number = /^(\d{1,2})/.exec(text);
+  return number && Number(number[1]) <= 10 ? { rank: Number(number[1]) } : null;
+}
+
+/** The spellbook as the player is sent it, each spell with where it is in the frontmatter's list. */
+function spellbookOf(fm: Rec): { at: number; spell: PlaySpell }[] {
+  const found: { at: number; spell: PlaySpell }[] = [];
+  const list: unknown[] = Array.isArray(fm.grimorio) ? fm.grimorio : [];
+  list.forEach((entry, at) => {
+    if (!isObject(entry) || found.length >= PLAY_LIMITS.spells) return;
+    const name = clean(entry.name, PLAY_LIMITS.itemName);
+    const rank = spellRank(entry.circulo ?? entry.rank);
+    if (!name || !rank || found.some((each) => each.spell.name === name)) return;
+    const written = entry.preparada === true ? 1 : count(entry.preparada, PLAY_LIMITS.slotsPerRank);
+    const prep = rank.focus ? 1 : rank.rank === 0 ? Math.min(1, written) : written;
+    const used = rank.focus || rank.rank === 0 ? 0 : Math.min(prep, count(entry.usada, PLAY_LIMITS.slotsPerRank));
+    found.push({ at, spell: { name, rank: rank.rank, ...(rank.focus ? { focus: true as const } : {}), prep, used } });
+  });
+  return found;
+}
+
+/** The day's slots by rank (`espacos`: [cantrips, 1st, 2nd…]). */
+function slotsOf(fm: Rec): number[] {
+  return Array.isArray(fm.espacos) ? fm.espacos.slice(0, 11).map((value) => count(value, PLAY_LIMITS.slotsPerRank)) : [];
 }
 
 /** What the player is sent of the note's frontmatter and the token's hit points. */
@@ -286,6 +341,7 @@ export function readPlayState(frontmatter: unknown, hp: { current: number; max: 
     formulas.push({ name, desc: isObject(entry) ? clean(entry.desc, PLAY_LIMITS.itemDesc) : '' });
     if (formulas.length >= PLAY_LIMITS.formulas) break;
   }
+  const spells = spellbookOf(fm).map(({ spell }) => spell);
   return {
     hp: hp ? { current: Math.max(0, Math.round(hp.current)), max: Math.max(0, Math.round(hp.max)) } : null,
     temp: count(fm.pv_temp, PLAY_LIMITS.maxHp),
@@ -295,6 +351,7 @@ export function readPlayState(frontmatter: unknown, hp: { current: number; max: 
     notebook: readNotebook(fm),
     ...profileOf(fm),
     ...(formulas.length > 0 ? { formulas } : {}),
+    ...(spells.length > 0 ? { spells, slots: slotsOf(fm) } : {}),
     notes: typeof fm.anotacoes === 'string' ? fm.anotacoes.slice(0, PLAY_LIMITS.notes) : '',
   };
 }
@@ -460,6 +517,8 @@ export function applySheetEdit(fm: Rec, edit: SheetEdit, hp: { current: number; 
         // A counter the sheet keeps by hand (`descanso: manual`, the alchemist's vials) is left as it is.
         for (const entry of fm.usos) if (isObject(entry) && count(entry.max, 99) >= 1 && clean(entry.descanso, 20).toLowerCase() !== 'manual') entry.used = 0;
       }
+      // The day's spell slots come back; which spells they hold stays, for the player to change at their preparations.
+      if (Array.isArray(fm.grimorio)) for (const entry of fm.grimorio) if (isObject(entry) && entry.usada !== undefined) entry.usada = 0;
       return Math.min(hp.max, hp.current + gain);
     }
     case 'refocus': {
@@ -499,6 +558,27 @@ export function applySheetEdit(fm: Rec, edit: SheetEdit, hp: { current: number; 
       fm.notas = list;
       return null;
     }
+    case 'spell-prep':
+    case 'spell-use': {
+      const book = spellbookOf(fm);
+      const found = book[edit.index];
+      if (!found || found.spell.name !== edit.name || found.spell.focus) return false;
+      const entry = (fm.grimorio as unknown[])[found.at] as Rec;
+      const { spell } = found;
+      if (edit.op === 'spell-use') {
+        if (spell.rank === 0 || edit.used > spell.prep) return false;
+        entry.usada = edit.used;
+        return null;
+      }
+      if (spell.rank === 0 && edit.prep > 1) return false;
+      // The slots of its rank the other spells hold, and this one's: no more than the day has (when the sheet says).
+      const slots = slotsOf(fm)[spell.rank];
+      const others = book.filter((each) => each !== found && !each.spell.focus && each.spell.rank === spell.rank).reduce((sum, each) => sum + each.spell.prep, 0);
+      if (slots !== undefined && edit.prep > spell.prep && others + edit.prep > slots) return false;
+      entry.preparada = edit.prep;
+      if (spell.rank > 0) entry.usada = Math.min(spell.used, edit.prep);
+      return null;
+    }
     case 'equip': {
       const worn = isObject(fm.equipado) ? fm.equipado : {};
       if (edit.name === null) delete worn[SLOT_KEYS[edit.slot]];
@@ -536,6 +616,8 @@ export function isSheetEdit(value: unknown): value is SheetEdit {
     case 'note-edit': return typeof value.id === 'string' && NOTE_ID.test(value.id) && isText(value.title, PLAY_LIMITS.noteTitle) && isText(value.text, PLAY_LIMITS.notes);
     case 'note-remove': return typeof value.id === 'string' && NOTE_ID.test(value.id);
     case 'equip': return (EQUIP_SLOTS as readonly unknown[]).includes(value.slot) && (value.name === null || name(value.name));
+    case 'spell-prep': return isInt(value.index, 0, PLAY_LIMITS.spells - 1) && name(value.name) && isInt(value.prep, 0, PLAY_LIMITS.slotsPerRank);
+    case 'spell-use': return isInt(value.index, 0, PLAY_LIMITS.spells - 1) && name(value.name) && isInt(value.used, 0, PLAY_LIMITS.slotsPerRank);
     default: return false;
   }
 }
@@ -562,6 +644,10 @@ export function isPlayState(value: unknown): value is PlayState {
     && (value.restHp === undefined || isInt(value.restHp, 0, PLAY_LIMITS.maxHp))
     && (value.formulas === undefined || (Array.isArray(value.formulas) && value.formulas.length <= PLAY_LIMITS.formulas
       && value.formulas.every((formula) => isObject(formula) && isText(formula.name, PLAY_LIMITS.itemName) && typeof formula.desc === 'string' && formula.desc.length <= PLAY_LIMITS.itemDesc)))
+    && (value.spells === undefined || (Array.isArray(value.spells) && value.spells.length <= PLAY_LIMITS.spells
+      && value.spells.every((spell) => isObject(spell) && isText(spell.name, PLAY_LIMITS.itemName) && isInt(spell.rank, 0, 10)
+        && (spell.focus === undefined || spell.focus === true) && isInt(spell.prep, 0, PLAY_LIMITS.slotsPerRank) && isInt(spell.used, 0, spell.prep))))
+    && (value.slots === undefined || (Array.isArray(value.slots) && value.slots.length <= 11 && value.slots.every((slot) => isInt(slot, 0, PLAY_LIMITS.slotsPerRank))))
     && (value.equipped === undefined || (isObject(value.equipped) && Object.entries(value.equipped)
       .every(([slot, item]) => (EQUIP_SLOTS as readonly string[]).includes(slot) && isText(item, PLAY_LIMITS.itemName))))
     && (value.notebook === undefined || (Array.isArray(value.notebook) && value.notebook.length <= PLAY_LIMITS.noteCount

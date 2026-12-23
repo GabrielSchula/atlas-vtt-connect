@@ -7,7 +7,7 @@
  * sheet of the player's has a card.
  */
 import type { AdvantageSide, SheetRollRef, TokenSheet } from '../packages/atlas-host/src/sheets/sheets';
-import type { PlayFormula, PlayState, SheetEdit } from '../packages/atlas-host/src/sheets/playSheet';
+import type { PlayFormula, PlaySpell, PlayState, SheetEdit } from '../packages/atlas-host/src/sheets/playSheet';
 import { toolIconUrl } from '../src/app/online/page/toolIcons';
 import { actionGroups, type ActionEntry } from './actionPanel.mts';
 import { sanitizeCardHtml } from './cardView.mts';
@@ -60,6 +60,8 @@ export class ActionsView {
   private readonly hiddenKinds = new Set<string>();
   private readonly hiddenCosts = new Set<string>();
   private readonly opened = new Set<string>();
+  /** Fork (a prepared caster): the Magias block shows the day's spells, or the whole spellbook to prepare from. */
+  private spellView: 'day' | 'book' | null = null;
   private readonly listeners = new AbortController();
 
   constructor(private readonly options: ActionsViewOptions) {
@@ -334,6 +336,163 @@ export class ActionsView {
   }
 
   /**
+   * Fork (a prepared caster's Magias block, as Pathbuilder's): the spell DC and attack, the Focus Points with − and +,
+   * and two views. "Do dia": the spells the day's slots hold, each with what is left of it and its sheet buttons —
+   * Conjurar spends one slot (a cantrip none, a focus spell a Focus Point) and waits while there is none. "Grimório":
+   * every spell of the book by rank, a cantrip prepared or not, a spell of a rank with − ×N + up to the rank's slots.
+   */
+  private spellbook(entry: TokenSheet, play: PlayState, spells: readonly PlaySpell[], box: HTMLElement,
+    magical: Map<string, { action: ActionEntry; group: string }>, base: (text: string) => string,
+    addRow: (key: string, action: ActionEntry, groupTitle: string, buttons: HTMLElement) => void,
+    sheetButtons: (groupTitle: string, action: ActionEntry) => HTMLElement): void {
+    const doc = this.options.menu.ownerDocument;
+    const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] => {
+      const element = doc.createElement(tag);
+      if (className) element.className = className;
+      if (text !== undefined) element.textContent = text;
+      return element;
+    };
+    const send = (edit: SheetEdit): boolean => this.options.onEdit?.(entry.tokenId, edit) ?? false;
+    const small = (label: string, aria: string, run: () => void, enabled = true, pressed?: boolean): HTMLButtonElement => {
+      const button = el('button', 'ab-step', label);
+      button.type = 'button';
+      button.setAttribute('aria-label', aria);
+      if (pressed !== undefined) button.setAttribute('aria-pressed', String(pressed));
+      if (!enabled) button.setAttribute('aria-disabled', 'true');
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        if (enabled) run();
+      });
+      return button;
+    };
+    const slots = play.slots ?? [];
+    const rankName = (rank: number): string => (rank === 0 ? 'Truques' : `${rank}º círculo`);
+    const held = (rank: number): number => spells.filter((spell) => !spell.focus && spell.rank === rank).reduce((sum, spell) => sum + spell.prep, 0);
+    const focusIndex = play.uses.findIndex((use) => /^pontos? de foco/.test(base(use.name)));
+    const focus = focusIndex >= 0 ? { index: focusIndex, ...play.uses[focusIndex]! } : null;
+    const view = this.spellView ?? (spells.some((spell) => !spell.focus && spell.prep > 0) ? 'day' : 'book');
+
+    // The numbers, the Focus Points and the two views.
+    const head = el('div', 'ab-counters');
+    const profile = play.profile;
+    if (profile?.spellDc !== undefined || profile?.spellAttack !== undefined) {
+      const card = el('div', 'ab-counter');
+      card.append(el('span', 'ab-counter-label', 'Magia'));
+      const line = el('div', 'ab-counter-line');
+      if (profile.spellDc !== undefined) line.append(el('strong', 'ab-counter-value', `CD ${profile.spellDc}`));
+      if (profile.spellAttack !== undefined) line.append(el('span', 'ab-counter-max', `ataque ${profile.spellAttack >= 0 ? '+' : '−'}${Math.abs(profile.spellAttack)}`));
+      card.append(line);
+      head.append(card);
+    }
+    for (const rank of [...new Set(spells.filter((spell) => !spell.focus).map((spell) => spell.rank))].sort((a, b) => a - b)) {
+      const card = el('div', 'ab-counter');
+      card.append(el('span', 'ab-counter-label', rankName(rank)));
+      const line = el('div', 'ab-counter-line');
+      const max = slots[rank];
+      if (rank === 0) line.append(el('strong', 'ab-counter-value', String(held(0))), el('span', 'ab-counter-max', max !== undefined ? `/ ${max} preparados` : 'preparados'));
+      else {
+        const left = spells.filter((spell) => !spell.focus && spell.rank === rank).reduce((sum, spell) => sum + spell.prep - spell.used, 0);
+        line.append(el('strong', 'ab-counter-value', String(left)), el('span', 'ab-counter-max', `/ ${max ?? held(rank)} espaço${(max ?? held(rank)) === 1 ? '' : 's'}`));
+      }
+      card.append(line);
+      if (rank > 0 && max !== undefined && held(rank) < max) card.append(el('span', 'ab-counter-hint', `${max - held(rank)} sem magia preparada`));
+      head.append(card);
+    }
+    if (focus) {
+      const card = el('div', 'ab-counter');
+      const left = focus.max - focus.used;
+      card.append(el('span', 'ab-counter-label', 'Pontos de foco'));
+      const line = el('div', 'ab-counter-line');
+      line.append(el('strong', 'ab-counter-value', String(left)), el('span', 'ab-counter-max', `/ ${focus.max}`),
+        small('−', 'Pontos de foco: gastar 1', () => send({ op: 'use', index: focus.index, name: focus.name, used: focus.used + 1 }), left > 0),
+        small('+', 'Pontos de foco: recuperar 1', () => send({ op: 'use', index: focus.index, name: focus.name, used: focus.used - 1 }), focus.used > 0));
+      card.append(line, el('span', 'ab-counter-hint', 'Refocar: 10 min, +1'));
+      head.append(card);
+    }
+    box.append(head);
+    const tabs = el('div', 'ab-filters ab-spell-tabs');
+    for (const [value, label] of [['day', 'Preparadas do dia'], ['book', 'Grimório']] as const) {
+      const tab = el('button', 'ab-chip', label);
+      tab.type = 'button';
+      tab.setAttribute('aria-pressed', String(view === value));
+      tab.addEventListener('click', (event) => {
+        event.stopPropagation();
+        if (this.spellView === value && view === value) return;
+        this.spellView = value;
+        this.render();
+      });
+      tabs.append(tab);
+    }
+    box.append(tabs);
+    box.classList.toggle('is-book', view === 'book');
+
+    const actionOf = (spell: PlaySpell): { action: ActionEntry; group: string } => magical.get(base(spell.name))
+      ?? { action: { name: spell.name, cost: '', rolls: [], prop: 'magic', extras: [], text: '' }, group: 'Magias' };
+    const shown = spells.map((spell, index) => ({ spell, index })).filter(({ spell }) => view === 'book' || spell.focus || spell.prep > 0);
+    if (shown.length === 0) box.append(el('p', 'player-page-empty', 'Nenhuma magia preparada hoje. Abra o Grimório para preparar.'));
+    const ranks = [...new Set(shown.map(({ spell }) => (spell.focus ? 99 : spell.rank)))].sort((a, b) => a - b);
+    for (const rank of ranks) {
+      box.append(el('h4', 'ab-spell-rank', rank === 99 ? 'Magias de foco' : rankName(rank)));
+      for (const { spell, index } of shown.filter(({ spell }) => (spell.focus ? 99 : spell.rank) === rank)) {
+        const { action, group } = actionOf(spell);
+        const controls = el('div', 'ab-alchemy-buttons ab-spell-buttons');
+        if (view === 'book') {
+          const max = slots[spell.rank];
+          if (spell.focus) controls.append(el('span', 'ab-spell-note', 'sempre preparada'));
+          else if (spell.rank === 0) {
+            const full = max !== undefined && held(0) >= max;
+            controls.append(small(spell.prep > 0 ? 'Preparada ✓' : 'Preparar', spell.prep > 0 ? `${spell.name}: desfazer o preparo` : `${spell.name}: preparar`,
+              () => send({ op: 'spell-prep', index, name: spell.name, prep: spell.prep > 0 ? 0 : 1 }), spell.prep > 0 || !full, spell.prep > 0));
+          } else {
+            const full = max !== undefined && held(spell.rank) >= max;
+            const count = el('div', 'ab-qty');
+            count.append(small('−', `${spell.name}: um espaço a menos`, () => send({ op: 'spell-prep', index, name: spell.name, prep: spell.prep - 1 }), spell.prep > 0),
+              el('span', `ab-qty-value${spell.prep === 0 ? ' is-none' : ''}`, `×${spell.prep}`),
+              small('+', `${spell.name}: preparar em mais um espaço`, () => send({ op: 'spell-prep', index, name: spell.name, prep: spell.prep + 1 }), !full));
+            count.setAttribute('aria-label', `${spell.name}: preparada em ${spell.prep} espaço(s) do dia`);
+            controls.append(count);
+          }
+          addRow(`grimorio|${spell.name}`, action, group, controls);
+          continue;
+        }
+        // The day's view: what is left, and the sheet's buttons (or Conjurar, which only spends).
+        const buttons = magical.has(base(spell.name)) ? sheetButtons(group, action) : el('div', 'actions-rolls');
+        if (!buttons.querySelector('.is-use')) {
+          const cast = el('button', 'actions-roll is-use', 'Conjurar');
+          cast.type = 'button';
+          cast.setAttribute('aria-label', `Conjurar ${spell.name}${spell.rank > 0 || spell.focus ? ' (gasta 1)' : ''}`);
+          buttons.prepend(cast);
+        }
+        const have = (): number => (spell.focus ? (focus ? focus.max - focus.used : 1) : spell.rank === 0 ? 1 : spell.prep - spell.used);
+        const take = (): void => {
+          if (spell.focus) { if (focus) send({ op: 'use', index: focus.index, name: focus.name, used: focus.used + 1 }); } else if (spell.rank > 0) send({ op: 'spell-use', index, name: spell.name, used: spell.used + 1 });
+        };
+        buttons.addEventListener('click', (event) => {
+          const button = (event.target as Element).closest('.actions-roll');
+          if (!button || !button.classList.contains('is-use') && !(button.classList.contains('is-attack') && spell.rank > 0)) return;
+          if (have() <= 0) {
+            event.stopPropagation();
+            event.preventDefault();
+            return;
+          }
+          take();
+        }, true);
+        if (have() <= 0) for (const button of buttons.querySelectorAll('.actions-roll.is-use, .actions-roll.is-attack')) button.setAttribute('aria-disabled', 'true');
+        if (spell.rank > 0 && !spell.focus) {
+          const left = spell.prep - spell.used;
+          const count = el('div', 'ab-qty');
+          count.append(el('span', `ab-qty-value${left === 0 ? ' is-none' : ''}`, `×${left}`),
+            small('+', `${spell.name}: recuperar 1 espaço`, () => send({ op: 'spell-use', index, name: spell.name, used: spell.used - 1 }), spell.used > 0));
+          count.setAttribute('aria-label', left === 0 ? `${spell.name}: gasta hoje` : `${spell.name}: ${left} de ${spell.prep} para conjurar hoje`);
+          controls.append(count);
+        } else controls.append(el('div', 'ab-qty'));
+        controls.append(buttons);
+        addRow(`magia|${spell.name}`, action, group, controls);
+      }
+    }
+  }
+
+  /**
    * Fork (the player's Habilidades page, as Atlas Online's and Pathbuilder's): a search (by name or also the words), a
    * filter by kind (the sheet's own, skill, basic, exploration, downtime) and by cost; then the sheet's groups and every
    * action a PF2e character can take (`pf2eActions.mts`). A line holds the name, the cost and the buttons; a click
@@ -431,8 +590,24 @@ export class ActionsView {
         (groupTitle, action) => this.actionButtons(entry, card, groupTitle, action, uses));
     }
 
+    // Fork (a prepared caster): the spellbook next, the day's spells or the whole book; their sheet entries move there.
+    const spells = entry.play?.spells ?? [];
+    const magical = new Map<string, { action: ActionEntry; group: string }>();
+    if (spells.length > 0) {
+      for (const group of groups) {
+        for (const action of group.entries) if (spells.some((spell) => base(spell.name) === base(action.name))) magical.set(base(action.name), { action, group: group.title });
+      }
+    }
+    if (entry.play && spells.length > 0 && this.options.onEdit) {
+      const box = section('Magias');
+      box.classList.add('ab-alchemy', 'ab-spells');
+      this.spellbook(entry, entry.play, spells, box, magical, base, (key, action, groupTitle, buttons) => addRow(box, key, action, groupTitle, buttons, 'class'),
+        (groupTitle, action) => this.actionButtons(entry, card, groupTitle, action, uses));
+    }
+
     for (const group of groups) {
-      const entries = group.entries.filter((action) => !(formulas.length > 0 && this.options.onEdit && alchemical.has(base(action.name))));
+      const entries = group.entries.filter((action) => !(formulas.length > 0 && this.options.onEdit && alchemical.has(base(action.name)))
+        && !(spells.length > 0 && this.options.onEdit && magical.has(base(action.name))));
       if (entries.length === 0) continue;
       const box = section(titles[group.title] ?? group.title);
       for (const action of entries) {
