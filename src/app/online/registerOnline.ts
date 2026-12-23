@@ -7,7 +7,7 @@ import { EVERYONE_BACK_COMMAND } from './split/splitCopy';
 import { canBringEveryoneBack } from './splitStore';
 import type { Curtain } from './atlas/curtain';
 import { CLEAR_TEMPLATES_LABEL, CURTAIN_DOWN_LABEL, ONLINE_SESSION_LABEL, SHOW_HANDOUT_LABEL, START_SESSION_LABEL, STOP_HANDOUT_LABEL, STOP_SESSION_LABEL } from './ui/onlineCopy';
-import { HandoutModal } from './ui/handoutModal';
+import { HandoutModal, isHandoutImage } from './ui/handoutModal';
 import { handouts } from './handouts';
 import { openOnlineSession, type PanelOpener } from './ui/openOnlineSession';
 
@@ -143,6 +143,22 @@ export function registerOnline(plugin: Plugin, service: OnlineSessionService, op
     },
   });
 
+  // Fork: a right click on an image of the vault (file explorer, an open image) shows it to the players, or stops.
+  const fileMenu = plugin.app.workspace.on('file-menu', (menu, file) => {
+    if (onlineSessionStore.getState().status !== 'hosting' || !isHandoutImage(file)) return;
+    if (handouts.current()?.path === file.path) {
+      menu.addItem((item) => item.setTitle('Parar de mostrar aos jogadores').setIcon('eye-off').onClick(() => {
+        handouts.show(null);
+        new Notice(`${file.basename} não está mais à mostra para os jogadores.`);
+      }));
+      return;
+    }
+    menu.addItem((item) => item.setTitle('Mostrar aos jogadores').setIcon('image').onClick(() => {
+      handouts.show({ path: file.path, title: file.basename });
+      new Notice(`Mostrando ${file.basename} aos jogadores.`);
+    }));
+  });
+
   // With scene tabs the eye of each tab players see is badged while the party is split ("2 players").
   const target = options.splitParty ? { ...ONLINE_TARGET, tabBadge: tabBadge(options.presentation) } : ONLINE_TARGET;
   const status = statusItemOf(plugin);
@@ -165,6 +181,7 @@ export function registerOnline(plugin: Plugin, service: OnlineSessionService, op
   const unsubscribe = onlineSessionStore.subscribe(render);
   return () => {
     unsubscribe();
+    plugin.app.workspace.offref(fileMenu);
     service.stop();
     service.release();
     stopTarget?.();

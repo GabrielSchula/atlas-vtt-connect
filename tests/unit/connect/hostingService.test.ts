@@ -4,6 +4,7 @@ import { onlineSessionStore, resetOnlineSessionStore } from '../../../src/app/on
 import { FakeAtlas } from '../../fake/FakeAtlas';
 import { snapshotOf } from '../online/sceneFixtures';
 import { connected, HOSTING, SHARE_COMMANDS, withoutSharing } from './hostingFixtures';
+import { handouts } from '../../../src/app/online/handouts';
 
 const WITH_TOOLS: AtlasCapability[] = [...HOSTING, 'dice', 'lasers'];
 
@@ -164,5 +165,32 @@ describe('hosting through the Atlas API', () => {
     ana.send({ v: 1, type: 'laser', sceneId: 'x', points: [{ x: 1, y: 1 }], lifted: false });
     expect(ana.received.filter((message) => message.type === 'dice-log' || message.type === 'laser')).toEqual([]);
     expect(onlineSessionStore.getState().status).toBe('hosting');
+  });
+
+  it('shows an image of the vault to the players from its file menu while hosting, and stops it from there', async () => {
+    const { connect, fire } = connected();
+    await vi.advanceTimersByTimeAsync(0);
+    const items: { title: string; click: () => void }[] = [];
+    const menu = { addItem: (make: (item: unknown) => void) => {
+      const entry = { title: '', click: () => undefined as void };
+      const item = { setTitle: (title: string) => { entry.title = title; return item; }, setIcon: () => item, onClick: (click: () => void) => { entry.click = click; return item; } };
+      make(item);
+      items.push(entry);
+    } };
+    const image = { path: 'mapas/vila.webp', basename: 'vila', extension: 'webp' };
+    fire('file-menu', menu, image);
+    expect(items).toEqual([]); // not hosting yet
+    expect(connect.run('start-online-session')).toBe(true);
+    await vi.advanceTimersByTimeAsync(0);
+    fire('file-menu', menu, { path: 'notas/x.md', basename: 'x', extension: 'md' });
+    expect(items).toEqual([]);
+    fire('file-menu', menu, image);
+    expect(items.map((item) => item.title)).toEqual(['Mostrar aos jogadores']);
+    items[0]!.click();
+    expect(handouts.current()).toEqual({ path: 'mapas/vila.webp', title: 'vila' });
+    fire('file-menu', menu, image);
+    expect(items[1]!.title).toBe('Parar de mostrar aos jogadores');
+    items[1]!.click();
+    expect(handouts.current()).toBeNull();
   });
 });

@@ -4,6 +4,12 @@ import { FuzzySuggestModal, type App, type TFile } from 'obsidian';
 /** The image types players' pages can show (`ASSET_LIMITS`' formats). */
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'svg']);
 
+/** Whether a vault file is an image players' pages can show (fork: the file menu's "Mostrar aos jogadores"). */
+export function isHandoutImage(file: unknown): file is TFile {
+  const extension = (file as { extension?: unknown } | null)?.extension;
+  return typeof extension === 'string' && typeof (file as { path?: unknown }).path === 'string' && IMAGE_EXTENSIONS.has(extension.toLowerCase());
+}
+
 export class HandoutModal extends FuzzySuggestModal<TFile> {
   constructor(app: App, private readonly pick: (file: TFile) => void) {
     super(app);
@@ -11,7 +17,7 @@ export class HandoutModal extends FuzzySuggestModal<TFile> {
   }
 
   getItems(): TFile[] {
-    return this.app.vault.getFiles().filter((file) => IMAGE_EXTENSIONS.has(file.extension.toLowerCase()));
+    return this.app.vault.getFiles().filter((file) => isHandoutImage(file));
   }
 
   getItemText(file: TFile): string {
