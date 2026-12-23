@@ -72,6 +72,9 @@ describe('dice on a stock Atlas', () => {
         { formula: '1d6+2', source: { type: 'toolbar', tokenName: 'Ana', abilityName: 'Scimitar' } },
       ]);
       expect(SHEET_AWARE_DICE.has(api)).toBe(true);
+      // The GM's notice's notes go with the roll for the table's log; empty ones are left out.
+      api.roll({ formula: '1d20+7', rolledBy: 'Zullu', abilityName: 'Rapieira', target: 16, notes: ['desprevenido (flanqueado com Jorge)', ' '], hitNotes: [] } as never);
+      expect(a.rolled[2]!.source).toEqual({ type: 'toolbar', tokenName: 'Zullu', abilityName: 'Rapieira', tabletopQol: { target: 16, under: false, name: 'Rapieira' }, notes: ['desprevenido (flanqueado com Jorge)'] });
       expect(() => api.roll({ formula: '+4', advantage: 'twice' } as never)).toThrow(/request/);
       expect(() => api.roll({ formula: '+4', abilityName: 'x'.repeat(121) } as never)).toThrow(/request/);
     });

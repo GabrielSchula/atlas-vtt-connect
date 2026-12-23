@@ -423,7 +423,17 @@ export class SheetHost implements SessionHandler {
     let formula = withPart(attackFormula(withoutWrittenSide(attackWritten).formula), -check.penalty, 'Distância');
     formula = withPart(formula, message.bonus ?? 0, 'Modificador');
     const label = `${strike} → ${targetShown}`.slice(0, SHEET_LIMITS.name);
-    const rolled = rollFor(player, formula, { abilityName: label, ...(side ? { advantage: side } : {}), ...this.rollerOf(message.tokenId, player.playerId), ...(ac !== null ? { target: ac } : {}) });
+    const strikerName = displayName(token) ?? player.name;
+    // What the GM's notice says, for the table's log too: off-guard and why (flanked by whom), a range penalty, a snag.
+    const notes = [
+      ...(offGuardNow && offGuardNow !== 'condição' ? [`desprevenido (${offGuardNow})`] : []),
+      ...(check.penalty ? [`−${check.penalty} distância`] : []),
+    ];
+    const hitNotes = message.snag ? [`${tokenName(target) || targetShown} desprevenido até o próximo turno de ${strikerName} ou até sair de 5 ft`] : [];
+    const rolled = rollFor(player, formula, {
+      abilityName: label, ...(side ? { advantage: side } : {}), ...this.rollerOf(message.tokenId, player.playerId), ...(ac !== null ? { target: ac } : {}),
+      ...(notes.length > 0 ? { notes } : {}), ...(hitNotes.length > 0 ? { hitNotes } : {}),
+    });
     if (!rolled) return reply({ strike, target: targetShown, refused: 'roll' });
     const degree: Degree | undefined = ac !== null ? degreeOf(rolled.total, ac, naturalD20(rolled)) : undefined;
     const hit = degree === undefined || degree >= 2;
@@ -703,14 +713,15 @@ export class SheetHost implements SessionHandler {
       const ac = baseAc !== null && offGuard && offGuard !== 'condição' ? baseAc - 2 : baseAc;
       const label = `${ability} → ${name}`.slice(0, SHEET_LIMITS.name);
       // Fork: the modifier the player chose with Ctrl on Usar (multiple attack penalty, a circumstance bonus…).
+      const notes = offGuard && offGuard !== 'condição' ? [`desprevenido (${offGuard})`] : [];
       const rolled = this.options.rollFor?.(player, withPart(`1d20${Number.isFinite(bonus) && bonus < 0 ? '-' : '+'}${Number.isFinite(bonus) ? Math.abs(bonus) : 0}`, extra, 'Modificador'), {
-        abilityName: label, ...this.rollerOf(user.id, player.playerId), ...(ac !== null ? { target: ac } : {}),
+        abilityName: label, ...this.rollerOf(user.id, player.playerId), ...(ac !== null ? { target: ac } : {}), ...(notes.length > 0 ? { notes } : {}),
       }) ?? null;
       this.hidden.delete(`${user.id}>${id}`);
       if (!rolled) continue;
       const degree: Degree = ac !== null ? degreeOf(rolled.total, ac, naturalD20(rolled)) : 2;
       const note = rule.notes?.[degree];
-      this.options.notify?.(`${userName}: ${label}: ${DEGREE_NAMES[degree]} (${rolled.total}${ac !== null ? ` contra CA ${ac}` : ''})${note ? ` · ${note}` : ''}`);
+      this.options.notify?.(`${userName}: ${label}: ${DEGREE_NAMES[degree]} (${rolled.total}${ac !== null ? ` contra CA ${ac}` : ''})${notes.length > 0 ? ` · ${notes.join(' · ')}` : ''}${note ? ` · ${note}` : ''}`);
       if (degree < 2) continue;
       const damage = this.options.rollFor?.(player, degree === 3 ? `(${rule.damage})*2` : rule.damage, {
         abilityName: `${label}: dano${degree === 3 ? ' (crítico ×2)' : ''}`.slice(0, SHEET_LIMITS.name), ...this.rollerOf(user.id, player.playerId),

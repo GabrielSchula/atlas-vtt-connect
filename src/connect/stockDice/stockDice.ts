@@ -108,6 +108,13 @@ function isRoll(value: unknown): value is DiceRollResult {
   return rolls.length <= MAX_DICE && rolls.every((die) => isObject(die) && typeof die.value === 'number' && typeof die.max === 'number');
 }
 
+/** Up to 6 short notes, or undefined when there are none. */
+function notesOf(notes: unknown): string[] | undefined {
+  if (!Array.isArray(notes)) return undefined;
+  const kept = notes.filter((note): note is string => isString(note) && note.trim() !== '').map((note) => note.trim().slice(0, 160)).slice(0, 6);
+  return kept.length > 0 ? kept : undefined;
+}
+
 /** A roll's source naming the player who rolled it and the ability of their sheet it was rolled from. */
 function sourceOf(request: PlayerRollRequest): DiceRollResult['source'] | undefined {
   if (!request.rolledBy) return undefined;
@@ -118,6 +125,9 @@ function sourceOf(request: PlayerRollRequest): DiceRollResult['source'] | undefi
     ...(request.tokenId ? { tokenId: request.tokenId } : {}),
     ...(request.statblockPath ? { statblockPath: request.statblockPath } : {}),
     ...(typeof request.target === 'number' ? { tabletopQol: { target: request.target, under: false, name: request.abilityName ?? '' } } : {}),
+    // Fork: what the GM's notice says of the roll (flanked by whom, a range penalty…), for the table's log.
+    ...(notesOf(request.notes) ? { notes: notesOf(request.notes) } : {}),
+    ...(notesOf(request.hitNotes) ? { hitNotes: notesOf(request.hitNotes) } : {}),
   };
 }
 

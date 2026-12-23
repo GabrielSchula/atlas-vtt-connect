@@ -70,7 +70,9 @@ function world(ogreAt = { x: 75, y: 25 }, d20 = 12, blocked = false, extras: Par
   };
   const control = new TokenControl();
   const rolls: string[] = [];
-  const rollFor = vi.fn((_player: SessionPlayer, formula: string): DiceRollResult | null => {
+  const rollExtras: unknown[] = [];
+  const rollFor = vi.fn((_player: SessionPlayer, formula: string, extra?: unknown): DiceRollResult | null => {
+    rollExtras.push(extra);
     rolls.push(formula);
     const damage = !formula.startsWith('1d20');
     return { id: 'r', timestamp: 0, formula, rolls: damage ? [{ value: 6, max: 8 }] : [{ value: d20, max: 20 }], modifiers: 9, total: damage ? 10 : d20 + 9 } as DiceRollResult;
@@ -106,7 +108,7 @@ function world(ogreAt = { x: 75, y: 25 }, d20 = 12, blocked = false, extras: Par
   control.set('hero', 'p1', true);
   const send = (message: ControlMessage): void => handler?.onMessage?.(ANA, message);
   const results = () => sent.filter(([, m]) => m.type === 'attack-result').map(([, m]) => (m as Extract<ControlMessage, { type: 'attack-result' }>).result);
-  return { sent, tokens, control, send, results, rolls, setHp, asked: () => asked !== null, answer: (choice: 'full' | 'half' | 'none') => asked?.(choice) };
+  return { sent, tokens, control, send, results, rolls, rollExtras, setHp, asked: () => asked !== null, answer: (choice: 'full' | 'half' | 'none') => asked?.(choice) };
 }
 
 const ATTACK = { v: 1, type: 'sheet-attack', tokenId: 'hero', attackId: 'a1', attack: { index: 0, text: '+9' }, damage: { index: 1, text: '1d8+4' }, target: 'ogre' } as const;
@@ -389,6 +391,9 @@ describe('Off-guard: the AC and Fintar', () => {
     flanked.control.set('ally', 'p2', true);
     flanked.send(ATTACK);
     expect(flanked.results()[0]).toMatchObject({ degree: 2 });
+    // The table's log gets what the GM's notice says: flanked, and with whom.
+    expect(flanked.rollExtras[0]).toMatchObject({ notes: ['desprevenido (flanqueado com Durgan)'] });
+    expect(alone.rollExtras[0]).not.toHaveProperty('notes');
   });
 
   it('rolls Fintar against the target\'s Perception DC, and its success leaves the target off-guard to the next melee Strike', async () => {

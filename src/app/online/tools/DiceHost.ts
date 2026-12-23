@@ -31,6 +31,10 @@ export interface SheetRollExtras {
   statblockPath?: string;
   /** A number to beat (a target's AC), told to Atlas's plugins as Tabletop QoL's target (fork). */
   target?: number;
+  /** What the log should say about the roll, as the GM's notice does (fork): off-guard and why, a range penalty… */
+  notes?: string[];
+  /** The same, only when the roll beats `target` (a Snagging Strike's off-guard). */
+  hitNotes?: string[];
 }
 
 /** A player's roll as `DiceHostOptions.roll` gets it: Atlas's request and what a roll from a sheet adds. */
@@ -62,7 +66,7 @@ const MAX_API_ROLLED_BY = 40;
  * side as a d20 kept high or low, the dice of a d20 system's stat block (a bare bonus is added to `2d20kh1`).
  */
 export function foldedRequest(request: PlayerRollRequest): DiceRollRequest {
-  const { abilityName, advantage, tokenId: _tokenId, statblockPath: _statblockPath, target: _target, ...base } = request;
+  const { abilityName, advantage, tokenId: _tokenId, statblockPath: _statblockPath, target: _target, notes: _notes, hitNotes: _hitNotes, ...base } = request;
   const rolledBy = base.rolledBy && abilityName ? `${base.rolledBy}: ${abilityName}`.slice(0, MAX_API_ROLLED_BY) : base.rolledBy;
   let { formula } = base;
   if (advantage) {
