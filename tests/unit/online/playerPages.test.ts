@@ -309,7 +309,7 @@ describe('only the actions the character can use', () => {
     view.receive([{ tokenId: 't1', name: 'Jeferson', resources: [], sheet: null, play, card: { html: '<div></div>', rolls } } as never]);
     view.show(true);
     const names = new Set([...menu.querySelectorAll('.ab-name')].map((name) => name.textContent));
-    for (const gone of ['Aprender Magia', 'Conjurar uma Magia', 'Voar', 'Escavar', 'Erguer Escudo', 'Dirigir Seguidor', 'Refocar', 'Abrir Fechadura', 'Manobrar em Voo']) expect(names.has(gone)).toBe(false);
+    for (const gone of ['Aprender Magia', 'Conjurar uma Magia', 'Voar', 'Escavar', 'Erguer Escudo', 'Dirigir Seguidor', 'Refocar', 'Abrir Fechadura', 'Manobrar em Voo', 'Sustentar', 'Dispensar', 'Sustentar Efeito']) expect(names.has(gone)).toBe(false);
     for (const kept of ['Andar', 'Desarmar', 'Recordar Conhecimento', 'Montar', 'Identificar Magia']) expect(names.has(kept)).toBe(true);
     // Identificar Magia: only the skills trained (Natureza), not Arcanismo (untrained).
     const identify = [...menu.querySelectorAll<HTMLElement>('.ab-row')].find((row) => row.querySelector('.ab-name')?.textContent === 'Identificar Magia')!;
