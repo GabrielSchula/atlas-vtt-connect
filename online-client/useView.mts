@@ -14,6 +14,7 @@ import { actionGroups } from './actionPanel.mts';
 import type { StrikeAsk } from './actionsView.mts';
 import { sanitizeCardHtml } from './cardView.mts';
 import type { PointRequest, TargetRequest } from './mapView.mts';
+import { REACH_COLORS } from '../src/app/online/view/layers/reachLayer';
 
 export interface UseViewOptions {
   panel: HTMLElement;
@@ -145,6 +146,8 @@ export class UseView {
       map.pickTarget({
         // Their own token too: a spell on themselves or an ally.
         from: '',
+        reachFrom: phase.tokenId,
+        ...(phase.plan.range ? { reach: [{ feet: phase.plan.range, color: REACH_COLORS.ok, label: `alcance ${phase.plan.range} ft` }] } : {}),
         onHover: (tokenId) => {
           if (this.phase.kind !== 'picking') return;
           this.phase = { ...this.phase, hover: tokenId, feet: tokenId ? map.feetBetween(this.phase.tokenId, tokenId) : null };
@@ -166,6 +169,7 @@ export class UseView {
     const burst = phase.plan.kind === 'point' && phase.plan.size && /radius|emanation|burst|cube/.test(phase.plan.shape ?? 'radius') ? phase.plan.size : undefined;
     map.pickPoint({
       from: phase.tokenId,
+      ...(phase.plan.range ? { reach: [{ feet: phase.plan.range, color: REACH_COLORS.ok, label: `alcance ${phase.plan.range} ft` }] } : {}),
       ...(burst ? { radiusFeet: burst } : {}),
       onHover: (_point, feet) => {
         if (this.phase.kind !== 'picking' || this.phase.feet === feet) return;

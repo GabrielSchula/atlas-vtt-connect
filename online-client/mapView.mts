@@ -45,6 +45,7 @@ import { nextTurnOf, turnNotice, turnOf } from '../src/app/online/view/turns';
 import { createPinsLayer, pinAt } from '../src/app/online/view/layers/pinsLayer';
 import { distanceBetweenTokens } from '../packages/atlas-shared/src/app/measure/tokenDistance';
 import { createFxLayer } from '../src/app/online/view/layers/fxLayer';
+import { createReachLayer, type ReachRing } from '../src/app/online/view/layers/reachLayer';
 import type { FxEffect } from '../src/app/online/protocol';
 
 /** A press that moves further than this, in CSS pixels, pans or drags instead of selecting. */
@@ -124,6 +125,9 @@ export const NOTE_WAIT_MS = 10_000;
 export interface TargetRequest {
   /** The attacking token, which is never its own target. */
   from: string;
+  /** Fork: the rings of its reach, drawn on the map while it aims (Atlas's Ranges outline), round `reachFrom` (else `from`). */
+  reach?: readonly ReachRing[];
+  reachFrom?: string;
   onHover(tokenId: string | null): void;
   onPick(tokenId: string): void;
 }
@@ -132,6 +136,8 @@ export interface TargetRequest {
 export interface PointRequest {
   /** The user's token: the distance is measured from it. */
   from: string;
+  /** Fork: the rings of its range, drawn on the map while it aims. */
+  reach?: readonly ReachRing[];
   /** A ring this many feet across its middle follows the pointer (a burst's radius). */
   radiusFeet?: number;
   /** The spot under the pointer, in the scene's units, and its distance in feet from `from` (null without a grid). */
@@ -197,7 +203,11 @@ export class MapView {
       // The areas the GM's walls cut, under the fog (Atlas lays their bodies under its lighting); no cost while the scene tells no cut.
       bodies: createAreasLayer({ overlay: () => this.tools.overlay() }),
       // Read at draw time, once the tools exist.
-      overlays: [createPinsLayer(), createRangesLayer(), createToolsLayer({ overlay: () => this.tools.overlay(), isAnimating: () => this.tools.isAnimating() })],
+      overlays: [createPinsLayer(), createRangesLayer(), createReachLayer(() => {
+        const aimed = this.targeting ?? this.pointing;
+        const from = (this.targeting?.reachFrom ?? aimed?.from) || '';
+        return aimed?.reach && aimed.reach.length > 0 && from ? { from, rings: aimed.reach } : null;
+      }, (id) => this.moves.overlay().positions.get(id) ?? null), createToolsLayer({ overlay: () => this.tools.overlay(), isAnimating: () => this.tools.isAnimating() })],
       requestFrame: (draw) => frames.request(draw),
       cancelFrame: (handle) => frames.cancel(handle),
       isHidden: options.isHidden ?? ((): boolean => document.hidden),
@@ -268,12 +278,14 @@ export class MapView {
     this.targeting = request;
     this.options.canvas.classList.add('is-targeting');
     request.onHover(this.hovered && this.hovered !== request.from ? this.hovered : null);
+    this.renderer.invalidate();
   }
 
   cancelTarget(): void {
     if (!this.targeting) return;
     this.targeting = null;
     this.options.canvas.classList.remove('is-targeting');
+    this.renderer.invalidate();
   }
 
   /** Fork: waits for the player to click a spot of the map (a burst's middle, a cone's direction); `cancelPoint` ends it. */
@@ -281,6 +293,7 @@ export class MapView {
     this.pointing = request;
     this.options.canvas.classList.add('is-targeting');
     this.updatePointing();
+    this.renderer.invalidate();
   }
 
   cancelPoint(): void {
@@ -288,6 +301,7 @@ export class MapView {
     this.pointing = null;
     this.options.canvas.classList.remove('is-targeting');
     if (this.ring) this.ring.hidden = true;
+    this.renderer.invalidate();
   }
 
   /** The ring under the pointer and the distance, while a spot is wanted. */

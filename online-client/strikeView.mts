@@ -10,7 +10,8 @@
  * whether to apply it. A refusal (out of reach) says why. Escape or Cancelar
  * give up; Sem alvo rolls the attack as before. Text only, never markup.
  */
-import { rangeCheck, rangeText, strikeRange, type AttackResult, type StrikeRange } from '../packages/atlas-host/src/sheets/strikes';
+import { MAX_INCREMENTS, rangeCheck, rangeText, strikeRange, type AttackResult, type StrikeRange } from '../packages/atlas-host/src/sheets/strikes';
+import { REACH_COLORS, type ReachRing } from '../src/app/online/view/layers/reachLayer';
 import type { AdvantageSide, SheetRollRef } from '../packages/atlas-host/src/sheets/sheets';
 import type { StrikeAsk } from './actionsView.mts';
 import type { TargetRequest } from './mapView.mts';
@@ -25,6 +26,16 @@ export interface StrikeViewOptions {
   rollPlain(tokenId: string, roll: SheetRollRef): boolean;
   /** Whether this page has the keyboard. */
   active?: () => boolean;
+}
+
+/** The rings a Strike's reach draws on the map: a melee reach, or a ranged Strike's first two increments and its farthest. */
+export function strikeRings(range: StrikeRange): ReachRing[] {
+  if (range.kind === 'melee') return [{ feet: range.reach, color: REACH_COLORS.ok, label: `alcance ${range.reach} ft` }];
+  return [
+    { feet: range.increment, color: REACH_COLORS.ok, label: `${range.increment} ft · sem penalidade` },
+    { feet: range.increment * 2, color: REACH_COLORS.penalty, label: `${range.increment * 2} ft · −2` },
+    { feet: range.increment * MAX_INCREMENTS, color: REACH_COLORS.far, label: `máx. ${range.increment * MAX_INCREMENTS} ft`, dashed: true },
+  ];
 }
 
 const REFUSALS: Record<NonNullable<AttackResult['refused']>, string> = {
@@ -66,6 +77,7 @@ export class StrikeView {
     this.phase = { kind: 'aiming', ask, range, hover: null, warning: null };
     this.options.map.pickTarget({
       from: ask.tokenId,
+      reach: strikeRings(range),
       onHover: (tokenId) => {
         if (this.phase.kind !== 'aiming') return;
         this.phase = { ...this.phase, hover: tokenId, warning: null };
@@ -110,6 +122,7 @@ export class StrikeView {
       // The click ended the wait: wait again.
       this.options.map.pickTarget({
         from: ask.tokenId,
+        reach: strikeRings(this.phase.range),
         onHover: (hovered) => {
           if (this.phase.kind !== 'aiming') return;
           this.phase = { ...this.phase, hover: hovered };
