@@ -373,7 +373,7 @@ export class MapView {
   }
 
   /** The GM refused a move of this token. */
-  moveRefused(tokenId: string, reason?: 'not-held' | 'limit' | 'full'): void {
+  moveRefused(tokenId: string, reason?: 'not-held' | 'turn' | 'limit' | 'full'): void {
     this.moves.refused(tokenId, reason);
   }
 

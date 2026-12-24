@@ -114,7 +114,8 @@ export interface SceneStateMessage { v: 1; type: 'scene-state'; sceneId: string;
 export interface SceneLookMessage { v: 1; type: 'scene-look'; sceneId: string; look: string | null }
 
 /** Why a move was refused, where the GM says: the map the player is on is not the one the GM's Atlas holds. */
-export type MoveRefusedReason = 'not-held';
+/** `turn` (fork): players move only on their turn (Atlas's setting) and this token does not have it. */
+export type MoveRefusedReason = 'not-held' | 'turn';
 
 export type ControlMessage =
   /** `fusion`: the fusion step the page or player is a build of (`FUSION_PROTOCOL`); the GM refuses one that is missing or not its own. */
@@ -310,7 +311,7 @@ const VALIDATORS: Record<ControlMessage['type'], (m: Fields) => boolean> = {
   // Any number: one JSON reads as Infinity (`1e400`) is the GM's check to refuse, not a broken message.
   'token-move': (m) => isSceneId(m.sceneId) && isSceneId(m.tokenId) && typeof m.x === 'number' && typeof m.y === 'number',
   'door-request': (m) => isSceneId(m.sceneId) && [m.x1, m.y1, m.x2, m.y2].every((n) => typeof n === 'number' && Number.isFinite(n)),
-  'token-move-refused': (m) => isSceneId(m.tokenId) && (m.reason === undefined || m.reason === 'not-held'),
+  'token-move-refused': (m) => isSceneId(m.tokenId) && (m.reason === undefined || m.reason === 'not-held' || m.reason === 'turn'),
   'dice-roll': (m) => isDiceSelection(m.dice) && isDiceModifier(m.modifier) && (m.advantage === undefined || (ADVANTAGE_SIDES as readonly unknown[]).includes(m.advantage)),
   'dice-result': (m) => isPhysicalRoll(m),
   'dice-log': (m) => isDiceLogEntries(m.entries) && typeof m.replay === 'boolean',

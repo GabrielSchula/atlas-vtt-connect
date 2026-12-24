@@ -93,7 +93,7 @@ export class TokenMoveHandler implements SessionHandler {
     if (!Object.hasOwn(scene.tokens, move.tokenId) || !Object.hasOwn(snapshot.objects.tokens, move.tokenId)) return false;
     // During a fight the token must have the turn, where the GM asks for that: judged on the GM's own store for the whole
     // fight (Atlas 0.18's `movesOutOfTurn`), whatever the players are shown of it, the list hidden or the tracker closed.
-    if (this.options.movesOnTurn?.() === true && movesOutOfTurn(snapshot, this.options.resources?.(slot.mapPath) ?? [], move.tokenId)) return false;
+    if (this.options.movesOnTurn?.() === true && movesOutOfTurn(snapshot, this.options.resources?.(slot.mapPath) ?? [], move.tokenId)) return 'turn';
     // Atlas refuses a hidden token itself (no `allowHidden`), also one hidden since the hub's last tick.
     return tokens.move(slot.tab.viewId, [{ tokenId: move.tokenId, x, y }], { snap: true, clampToMap: true }).ok;
   }

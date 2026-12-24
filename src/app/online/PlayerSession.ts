@@ -77,7 +77,7 @@ export interface PlayerSessionOptions {
   /** The tokens this player may move: the GM's latest `token-control` list; empty once the session is over. */
   onControl?(tokenIds: readonly string[]): void;
   /** The GM refused this player's move of the token; `reason` where the GM gave one (`not-held`: its Atlas is on another map). */
-  onMoveRefused?(tokenId: string, reason?: 'not-held' | 'limit' | 'full'): void;
+  onMoveRefused?(tokenId: string, reason?: 'not-held' | 'turn' | 'limit' | 'full'): void;
   /** The scene shown was paused (the GM is on another scene) or is live again. */
   onSceneState?(paused: boolean): void;
   /** The dice look the GM's collection throws in for the scene shown (a full look id), or null; the web page ignores it. */

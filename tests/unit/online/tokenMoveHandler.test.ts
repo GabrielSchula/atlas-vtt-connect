@@ -314,6 +314,8 @@ describe.each(HUB_PATHS)('players move only on their turn, $atlas', ({ tabs }) =
     await w.tick();
     a.move('hero', 300, 150);
     expect(a.refusals()).toEqual(['hero']);
+    // Why: the player is told to wait for the turn (fork).
+    expect(a.refusalReasons()).toEqual(['turn']);
     expect(w.token('hero')).toMatchObject({ x: 140, y: 140 });
     a.move('ally', 400, 150);
     expect(a.refusals()).toEqual(['hero']);
