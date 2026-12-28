@@ -490,7 +490,9 @@ export function applySheetEdit(fm: Rec, edit: SheetEdit, hp: { current: number; 
     case 'item-add': {
       const list: unknown[] = Array.isArray(fm.items) ? fm.items : [];
       if (list.length >= PLAY_LIMITS.items) return false;
-      list.push({ name: edit.name, desc: edit.desc ?? '', qtd: edit.qty, ...(edit.category ? { categoria: edit.category } : {}) });
+      // Written in Portuguese, as the sheets and the item browser write it (the reader takes both).
+      const categoria = edit.category ? ({ weapon: 'arma', equipment: 'equipamento', utility: 'utilidade', consumable: 'consumível' } as const)[edit.category] : undefined;
+      list.push({ name: edit.name, desc: edit.desc ?? '', qtd: edit.qty, ...(categoria ? { categoria } : {}) });
       fm.items = list;
       return null;
     }

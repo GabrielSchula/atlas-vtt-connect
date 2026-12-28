@@ -133,7 +133,7 @@ describe('players\' own sheets', () => {
     w.control.set('hero', 'p1', true);
     expect(await w.host.grantItem('p2', 'hero', item)).toBe(false);
     expect(await w.host.grantItem('p1', 'hero', item)).toBe(true);
-    expect(w.frontmatter.items).toEqual([{ name: 'Poção de cura', desc: 'Restaura PV.', qtd: 2, categoria: 'consumable' }]);
+    expect(w.frontmatter.items).toEqual([{ name: 'Poção de cura', desc: 'Restaura PV.', qtd: 2, categoria: 'consumível' }]);
     expect(w.sheetsFor('p1').at(-1)?.[0]?.play?.items).toEqual([
       { name: 'Poção de cura', qty: 2, desc: 'Restaura PV.', category: 'consumable' },
     ]);
