@@ -2,7 +2,7 @@
 /**
  * Fork (GabrielSchula): an ability opened on the player's Habilidades page, laid out as the rulebooks lay one out: its
  * name and action symbol over a rule, its traits each in a framed box, the Strike's numbers, then its words, with
- * Requisitos, Acionamento and the degrees of success in bold at the head of their own lines. Text only, never markup.
+ * each labelled field in bold at the head of its own line. Text only, never markup.
  */
 import { actionIcon } from './actionIcons.mts';
 import type { ActionEntry } from './actionPanel.mts';
@@ -11,13 +11,14 @@ const KINDS: Record<string, string> = {
   Golpes: 'Golpe', Ataques: 'Golpe', Ações: 'Ação', Reações: 'Reação', Magias: 'Magia', Talentos: 'Talento', 'Ação livre': 'Ação livre', Atividade: 'Atividade',
   Habilidades: 'Habilidade', 'Habilidades de classe e ancestralidade': 'Habilidade',
 };
-/** The words the books set in bold at the head of a line, as the sheets write them ("Acionamento: …"). */
-const LABELS = 'Requisitos|Requerimentos|Pré-requisitos|Acionamento|Gatilho|Frequência|Custo|Efeito|Alcance|Área|Alvos?|Duração|Defesa|Salvamento|Sucesso [Cc]r[ií]tico|Sucesso|Falha [Cc]r[ií]tica|Falha';
-const LABEL = new RegExp(`(^|[.;!?]\\s+|\\n)(${LABELS})\\s*:\\s*`, 'g');
+/** A field from the sheet starts on a new line, or after the previous sentence in older cards. */
+const LABEL = /(^|[.;!?]\s+|\n)([\p{Lu}][\p{L}\p{N}()/-]*(?:[ \t]+[\p{L}\p{N}()/-]+){0,7})[ \t]*:[ \t]*/gu;
 const DEGREES = /^(Sucesso|Falha)/;
-const HEAD = /^(Requisitos|Requerimentos|Pré-requisitos|Acionamento|Gatilho|Frequência|Custo|Alcance|Área|Alvos?|Duração|Defesa|Salvamento)$/;
+const HEAD = /^(Requisitos|Requerimentos|Pré-requisitos|Acionamento|Gatilho|Frequência|Custo|Círculo|Categoria|Alcance|Área|Alvos?|Alvo do Golpe|Duração|Defesa|Salvamento)$/;
 
-const titleCase = (label: string): string => label.replace(/\b(cr[ií]tic[oa])\b/i, (word) => word[0]!.toUpperCase() + word.slice(1).toLowerCase());
+const degreeTitle = (label: string): string => DEGREES.test(label)
+  ? label.replace(/\b(cr[ií]tic[oa])\b/i, (word) => word[0]!.toUpperCase() + word.slice(1).toLowerCase())
+  : label;
 const isTraits = (label: string): boolean => /^(tra[çc]os?|traits?)$/i.test(label.trim());
 
 /** The text cut where a bold label starts: the words before the first, then each label with its words. */
@@ -29,7 +30,7 @@ export function bookParts(text: string): { label: string | null; text: string }[
     const at = (match.index ?? 0) + (match[1]?.length ?? 0);
     const before = text.slice(last, at).trim();
     if (before || label) parts.push({ label, text: before });
-    label = titleCase(match[2] ?? '');
+    label = degreeTitle(match[2] ?? '');
     last = (match.index ?? 0) + match[0].length;
   }
   const rest = text.slice(last).trim();
@@ -79,7 +80,7 @@ export function bookBlock(doc: Document, action: ActionEntry, group: string): HT
   }
 
   // A requirement or trigger is its first sentence, as the books set it; what follows is the ability's words.
-  const parts = bookParts(action.text).flatMap((part) => {
+  const parts = bookParts(action.displayText ?? action.text).flatMap((part) => {
     if (part.label === null || !HEAD.test(part.label)) return [part];
     const cut = /[.!?](\s+)(?=[A-ZÀ-Ý])/.exec(part.text);
     if (!cut) return [part];

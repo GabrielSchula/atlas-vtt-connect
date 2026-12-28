@@ -31,11 +31,37 @@ export interface ActionEntry {
   /** PF2e's action glyphs: ◆ ◆◆ ◆◆◆, ◆–◆◆◆, ⟲ (reaction), ◇ (free); '' when its name says none. */
   cost: string;
   text: string;
+  /** Description with the card's explicit line and paragraph breaks kept for the player view. */
+  displayText?: string;
   rolls: ActionRoll[];
   /** The entry's extras as the card shows them (Bônus, Dano, Traços…), label and value, in order. */
   extras: { label: string; text: string }[];
   /** The card's field it came from (`attacks`, `actions`…). */
   prop: string;
+}
+
+/** textContent omits <br> and paragraph boundaries, which join labelled PF2e fields together. */
+function descriptionLines(element: Element): string {
+  const chunks: string[] = [];
+  const blocks = new Set(['P', 'DIV', 'SECTION', 'LI', 'UL', 'OL', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6']);
+  const visit = (node: Node): void => {
+    if (node.nodeType === 3) {
+      chunks.push((node.textContent ?? '').replace(/\s+/g, ' '));
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    const child = node as Element;
+    if (child.tagName === 'BR') {
+      chunks.push('\n');
+      return;
+    }
+    const block = blocks.has(child.tagName);
+    if (block) chunks.push('\n');
+    child.childNodes.forEach(visit);
+    if (block) chunks.push('\n');
+  };
+  element.childNodes.forEach(visit);
+  return chunks.join('').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 export interface ActionGroup {
@@ -90,12 +116,13 @@ export function actionGroups(root: ParentNode): ActionGroup[] {
           const value = (extra.textContent ?? '').trim().slice(label.length).trim();
           return value ? [{ label, text: value }] : [];
         });
-        const text = Array.from(item.querySelectorAll('.atlas-sb-markdown'))
-          .filter((part) => !part.closest('.atlas-sb-entry-extra'))
-          .map((part) => part.textContent?.trim() ?? '').filter(Boolean).join(' ');
+        const descriptions = Array.from(item.querySelectorAll('.atlas-sb-markdown'))
+          .filter((part) => !part.closest('.atlas-sb-entry-extra'));
+        const text = descriptions.map((part) => part.textContent?.trim() ?? '').filter(Boolean).join(' ');
+        const displayText = descriptions.map(descriptionLines).filter(Boolean).join('\n');
         let group = groups.get(title);
         if (!group) groups.set(title, (group = { title, entries: [] }));
-        group.entries.push({ name, cost, text, rolls, extras, prop });
+        group.entries.push({ name, cost, text, displayText, rolls, extras, prop });
       }
     }
   }
