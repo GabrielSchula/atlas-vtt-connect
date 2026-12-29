@@ -15,6 +15,8 @@ export const PLAY_LIMITS = {
   missions: 30,
   missionDesc: 1000,
   itemName: 80,
+  traits: 16,
+  trait: 30,
   itemDesc: 1200,
   notes: 4000,
   /** Fork (the notebook): notes a character keeps, a note's title and its id. */
@@ -73,6 +75,8 @@ export interface PlayItem {
   /** Optional on the wire so a new player page still accepts an older GM. */
   desc?: string;
   category?: 'weapon' | 'equipment' | 'utility' | 'consumable';
+  /** Fork: the item's traits, shown as tags (frontmatter `traits`: "ácido, bomba" or a list). */
+  traits?: string[];
 }
 
 /** Fork (Atlas Online's Espaços): where an item of the inventory is held or worn. Frontmatter `equipado`. */
@@ -235,6 +239,12 @@ function count(value: unknown, max: number): number {
   return Number.isFinite(number) ? Math.max(0, Math.min(max, Math.trunc(number))) : 0;
 }
 
+/** `traits` as the sheets write it: "ácido, bomba" or a list of words. */
+function traitList(value: unknown): string[] {
+  const words = Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : [];
+  return words.map((word) => clean(word, PLAY_LIMITS.trait)).filter(Boolean).slice(0, PLAY_LIMITS.traits);
+}
+
 function clean(value: unknown, max: number): string {
   if (typeof value !== 'string' && typeof value !== 'number') return '';
   // Control characters out, as `text` in sheets.ts does.
@@ -312,8 +322,9 @@ export function readPlayState(frontmatter: unknown, hp: { current: number; max: 
             : explicit === 'utilidade' || explicit === 'utility' ? 'utility'
               : attack ? 'weapon' : /^(poção|pocao|elixir|bomba|pergaminho|ração|racao)\b/i.test(name) ? 'consumable'
                 : /^(armadura|escudo|cota|cami[sç]ão)\b/i.test(`${name} ${description}`) ? 'equipment' : 'utility';
+      const traits = isObject(entry) ? traitList(entry.traits) : [];
       items.push({ name, qty: isObject(entry) && entry.qtd !== undefined ? count(entry.qtd, PLAY_LIMITS.maxQty) : 1,
-        desc: description || (isObject(attack) ? clean(attack.desc, PLAY_LIMITS.itemDesc) : ''), category });
+        desc: description || (isObject(attack) ? clean(attack.desc, PLAY_LIMITS.itemDesc) : ''), category, ...(traits.length > 0 ? { traits } : {}) });
       if (items.length >= PLAY_LIMITS.items) break;
     }
   }
@@ -635,7 +646,8 @@ export function isPlayState(value: unknown): value is PlayState {
     && Array.isArray(value.items) && value.items.length <= PLAY_LIMITS.items
     && value.items.every((item) => isObject(item) && isText(item.name, PLAY_LIMITS.itemName) && isInt(item.qty, 0, PLAY_LIMITS.maxQty)
       && (item.desc === undefined || isText(item.desc, PLAY_LIMITS.itemDesc))
-      && (item.category === undefined || (typeof item.category === 'string' && ['weapon', 'equipment', 'utility', 'consumable'].includes(item.category))))
+      && (item.category === undefined || (typeof item.category === 'string' && ['weapon', 'equipment', 'utility', 'consumable'].includes(item.category)))
+      && (item.traits === undefined || (Array.isArray(item.traits) && item.traits.length <= PLAY_LIMITS.traits && item.traits.every((trait) => isText(trait, PLAY_LIMITS.trait)))))
     && (value.missions === undefined || (Array.isArray(value.missions) && value.missions.length <= PLAY_LIMITS.missions
       && value.missions.every((mission) => isObject(mission) && isText(mission.name, PLAY_LIMITS.itemName)
       && isText(mission.desc, PLAY_LIMITS.missionDesc) && isText(mission.status, 40))

@@ -8,6 +8,7 @@
  * Split into tabs for combat, equipment and campaign records; combat keeps hit points and conditions together.
  */
 import { COINS, PLAY_LIMITS, type Coin, type PlayState, type SheetEdit } from '../packages/atlas-host/src/sheets/playSheet';
+import { itemDescription, itemTraits } from './itemText.mts';
 
 export type EditSender = (edit: SheetEdit) => boolean;
 export type PlayTab = 'all' | 'combat' | 'inventory' | 'weapons' | 'equipment' | 'utilities' | 'notes' | 'missions';
@@ -251,7 +252,9 @@ export function playContent(tokenId: string, play: PlayState, doc: Document, sen
       }, 'play-remove');
       const details = el('div', 'play-item-details');
       details.append(el('span', 'play-item-name', item.name));
-      if (item.desc) details.append(el('p', 'play-item-desc', item.desc));
+      const traits = itemTraits(document, item.traits);
+      if (traits) details.append(traits);
+      if (item.desc) details.append(itemDescription(document, item.desc, 'play-item-desc'));
       if (item.category === 'consumable' && item.qty > 0) {
         const consume = button('Consumir', `Consumir ${item.name}`, () => send({ op: 'item-qty', index, name: item.name, qty: item.qty - 1 }), 'play-consume');
         details.append(consume);

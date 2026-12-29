@@ -8,6 +8,7 @@
  */
 import { COINS, EQUIP_SLOTS, PLAY_LIMITS, type Coin, type EquipSlot, type PlayItem, type PlayState } from '../packages/atlas-host/src/sheets/playSheet';
 import type { EditSender } from './playView.mts';
+import { itemDescription, itemTraits, plainItemText } from './itemText.mts';
 
 const COIN_TITLES: Record<Coin, string> = { pl: 'Platina', po: 'Ouro', pp: 'Prata', pc: 'Cobre' };
 export const SLOT_TITLES: Record<EquipSlot, string> = { main: 'Mão principal', off: 'Mão secundária', ammo: 'Munição', armor: 'Armadura' };
@@ -185,10 +186,9 @@ export function inventoryMain(tokenId: string, play: PlayState, doc: Document, s
     meta.append(el('span', 'inv-card-kind', KIND_TITLES[kindOf(item)]));
     for (const slot of equippedIn(item)) meta.append(el('span', 'inv-card-worn', SLOT_TITLES[slot]));
     card.append(head, meta);
-    if (item.desc) {
-      const text = el('p', 'inv-card-desc', item.desc);
-      card.append(text);
-    }
+    const traits = itemTraits(document, item.traits);
+    if (traits) card.append(traits);
+    if (item.desc) card.append(itemDescription(document, item.desc, 'inv-card-desc'));
     const controls = el('div', 'inv-card-controls');
     const step = (delta: number, aria: string): HTMLButtonElement => {
       const button = el('button', 'pp-step', delta < 0 ? '−' : '+');
@@ -221,7 +221,7 @@ export function inventoryMain(tokenId: string, play: PlayState, doc: Document, s
     controls.append(remove);
     card.append(controls);
     grid.append(card);
-    cards.push({ card, item, words: plain(`${item.name} ${item.desc ?? ''}`) });
+    cards.push({ card, item, words: plain(`${item.name} ${(item.traits ?? []).join(' ')} ${plainItemText(item.desc)}`) });
   });
 
   const filter = (): void => {

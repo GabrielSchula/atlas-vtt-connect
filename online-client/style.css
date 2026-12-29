@@ -1260,8 +1260,13 @@ button:disabled { opacity: 0.5; cursor: default; }
 .inv-card-qty { color: var(--pp-gold); }
 .inv-card-meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--pp-muted); }
 .inv-card-worn { color: var(--pp-ink); background: var(--pp-paper); padding: 1px 6px; border-radius: 2px; }
-.inv-card-desc { margin: 0; font: 14.5px/1.45 var(--pp-serif); color: #d9ceb6; white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-.inv-card:hover .inv-card-desc { -webkit-line-clamp: unset; }
+.inv-card-desc { margin: 0; font: 14.5px/1.45 var(--pp-serif); color: #d9ceb6; overflow-wrap: anywhere; }
+.inv-card-desc .item-line:nth-child(n+5) { display: none; }
+.inv-card:hover .inv-card-desc .item-line, .inv-card:focus-within .inv-card-desc .item-line { display: block; }
+.inv-card-desc strong { color: #f1e6cc; font-weight: 700; }
+.play-item-desc strong { color: inherit; font-weight: 700; }
+.item-traits { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 4px; }
+.item-trait { font: 600 10px/1.6 var(--pp-sans, system-ui, sans-serif); letter-spacing: 0.06em; text-transform: uppercase; padding: 0 6px; border-radius: 3px; border: 1px solid rgba(201, 162, 39, 0.55); background: rgba(92, 26, 26, 0.55); color: #f1e6cc; }
 .inv-card-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .inv-card-controls .is-danger { margin-left: auto; }
 .pf2e-action-icon { display: inline-flex; align-items: center; vertical-align: -0.24em; margin-inline-start: 0.35em; color: var(--accent); }
